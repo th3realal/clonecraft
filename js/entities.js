@@ -1,0 +1,869 @@
+'use strict';
+// Mobs, arrows, particles and dropped items.
+//
+// Mobs are built from boxes ("parts") measured in pixels (1/16 of a block) and
+// animated by rotating each part around a pivot. Model space: origin at the
+// feet, +y up, the mob faces -z. Each mob type below lists its stats, body and
+// behaviour flags; the shared AI in Mob.update() reads those flags.
+(function () {
+  const M = CC.mat4, B = CC.B, H = CC.HEIGHT;
+  const TAU = Math.PI * 2;
+  const I = CC.I;
+
+  // ------------------------------------------------------------- physics ---
+  function boxHits(world, x, y, z, hw, h) {
+    const x0 = Math.floor(x - hw), x1 = Math.floor(x + hw), y0 = Math.floor(y), y1 = Math.floor(y + h);
+    const z0 = Math.floor(z - hw), z1 = Math.floor(z + hw);
+    for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) for (let bx = x0; bx <= x1; bx++) {
+      if (CC.SOLID[world.get(bx, by, bz)]) return true;
+    }
+    return false;
+  }
+  // Move a box one axis at a time, stopping at solid blocks. Returns true if a wall was hit.
+  function moveBox(world, e, dx, dy, dz) {
+    const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.4) || 1, E = 1e-4;
+    dx /= n; dy /= n; dz /= n;
+    let wall = false;
+    e.onGround = false;
+    for (let i = 0; i < n; i++) {
+      if (dy) {
+        e.y += dy;
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+          if (dy < 0) { e.y = Math.floor(e.y) + 1 + E; e.onGround = true; } else e.y = Math.floor(e.y + e.h) - e.h - E;
+          e.vy = 0; dy = 0;
+        }
+      }
+      if (dx) {
+        e.x += dx;
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+          e.x = dx > 0 ? Math.floor(e.x + e.hw) - e.hw - E : Math.floor(e.x - e.hw) + 1 + e.hw + E;
+          e.vx = 0; dx = 0; wall = true;
+        }
+      }
+      if (dz) {
+        e.z += dz;
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+          e.z = dz > 0 ? Math.floor(e.z + e.hw) - e.hw - E : Math.floor(e.z - e.hw) + 1 + e.hw + E;
+          e.vz = 0; dz = 0; wall = true;
+        }
+      }
+    }
+    if (!e.onGround && e.vy <= 0 && boxHits(world, e.x, e.y - 0.02, e.z, e.hw, e.h)) e.onGround = true;
+    return wall;
+  }
+  CC.boxHits = boxHits;
+
+  // Rough light level at a point: [sky 0-1, lamp 0-1]. Used to shade mobs and items.
+  function lightAt(world, x, y, z) {
+    const bx = Math.floor(x), by = Math.floor(y + 0.5), bz = Math.floor(z);
+    let sky = 1;
+    for (let yy = by + 1; yy < H; yy++) if (CC.OPAQUE[world.get(bx, yy, bz)]) { sky = 0.3; break; }
+    let lamp = 0;
+    for (let dy = -6; dy <= 6; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+      const e = CC.EMIT[world.get(bx + dx, by + dy, bz + dz)];
+      if (e) lamp = Math.max(lamp, (e - Math.abs(dx) - Math.abs(dy) - Math.abs(dz)) / 15);
+    }
+    return [sky, Math.max(0, lamp)];
+  }
+  CC.lightAt = lightAt;
+  CC.openSky = (world, x, y, z) => {
+    for (let yy = Math.floor(y); yy < H; yy++) if (CC.OPAQUE[world.get(Math.floor(x), yy, Math.floor(z))]) return false;
+    return true;
+  };
+  // Can you see from a to b without a solid block in the way?
+  function sees(world, ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz);
+    if (d < 0.01) return true;
+    const hit = CC.raycast(world, ax, ay, az, dx / d, dy / d, dz / d, d);
+    return !hit || !CC.OPAQUE[hit.id];
+  }
+  CC.sees = sees;
+  const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+
+  // --------------------------------------------------------------- models ---
+  const T = n => { if (CC.TILE[n] === undefined) throw new Error('Unknown tile: ' + n); return CC.TILE[n]; };
+  const skin = (all, front) => { const a = T(all); return [a, a, a, a, a, front ? T(front) : a]; };
+  // part: name, size [w,h,d], pivot [x,y,z], box offset from pivot, tiles, animation, rest rotation, extra
+  const P = (n, s, p, f, t, a, r, x) => Object.assign({ n, s, p, f, t, a, r: r || [0, 0, 0] }, x);
+  function legs4(s, y, x, z, t, zBack) {
+    const f = [-s[0] / 2, -s[1], -s[2] / 2];
+    return [P('leg0', s, [-x, y, -z], f, t, 'legA'), P('leg1', s, [x, y, -z], f, t, 'legB'),
+      P('leg2', s, [-x, y, zBack === undefined ? z : zBack], f, t, 'legB', null, { back: true }),
+      P('leg3', s, [x, y, zBack === undefined ? z : zBack], f, t, 'legA', null, { back: true })];
+  }
+  const robe = m => skin('robe_' + m.prof);
+  const is = prof => m => m.prof === prof;
+
+  // Mob types. Numbers are in blocks and seconds; hp and damage are in half-hearts.
+  //   breed: items that make it ready to breed (and that it follows you for)
+  //   hostile / burns / spider / ranged / exploder / settler / golem / tame / hop: behaviours
+  CC.MOBS = {
+    pig: {
+      name: 'Pig', hp: 10, w: 0.9, h: 0.9, speed: 2.2, drops: [[262, 1, 3]], breed: [I.CARROT],
+      parts: [P('body', [10, 8, 16], [0, 6, 0], [-5, 0, -8], skin('pig_skin')),
+        P('head', [8, 8, 8], [0, 10, -8], [-4, -4, -8], skin('pig_skin', 'pig_face'), 'head'),
+        P('snout', [4, 3, 1], [0, 10, -8], [-2, -3, -9], skin('pig_snout'), 'head'),
+        ...legs4([4, 6, 4], 6, 3, 5, skin('pig_skin'))],
+    },
+    cow: {
+      name: 'Cow', hp: 10, w: 0.9, h: 1.4, speed: 2.0, drops: [[264, 1, 3], [271, 0, 2]], breed: [I.WHEAT],
+      parts: [P('body', [12, 10, 18], [0, 12, 0], [-6, 0, -9], skin('cow_hide')),
+        P('head', [8, 8, 6], [0, 19, -9], [-4, -4, -6], skin('cow_hide', 'cow_face'), 'head'),
+        P('hornL', [2, 3, 1], [0, 19, -9], [-6, 2, -4], skin('bone'), 'head'),
+        P('hornR', [2, 3, 1], [0, 19, -9], [4, 2, -4], skin('bone'), 'head'),
+        ...legs4([4, 12, 4], 12, 4, 6, skin('cow_hide'))],
+    },
+    sheep: {
+      name: 'Sheep', hp: 8, w: 0.9, h: 1.3, speed: 2.1, breed: [I.WHEAT], shear: true,
+      drops: m => m.sheared ? [[268, 1, 2]] : [[B.CLOTH_WHITE, 1, 1], [268, 1, 2]],
+      parts: [P('body', [10, 10, 16], [0, 11, 0], [-5, 0, -8], skin('wool'), null, null, { when: m => !m.sheared }),
+        P('shorn', [8, 8, 14], [0, 12, 0], [-4, 0, -7], skin('sheep_skin'), null, null, { when: m => m.sheared }),
+        P('head', [6, 6, 8], [0, 17, -8], [-3, -3, -6], skin('sheep_skin', 'sheep_face'), 'head'),
+        P('cap', [7, 3, 6], [0, 17, -8], [-3.5, 2, -4.5], skin('wool'), 'head', null, { when: m => !m.sheared }),
+        ...legs4([4, 11, 4], 11, 3, 5, skin('sheep_skin'))],
+    },
+    chicken: {
+      name: 'Chicken', hp: 4, w: 0.4, h: 0.7, speed: 2.0, drops: [[266, 1, 1], [272, 0, 2]], flutter: true, breed: [I.SEEDS],
+      parts: [P('body', [6, 6, 8], [0, 4, 0], [-3, 0, -4], skin('chicken_feather')),
+        P('head', [4, 6, 3], [0, 8, -4], [-2, 0, -2], skin('chicken_feather', 'chicken_face'), 'head'),
+        P('beak', [4, 2, 2], [0, 8, -4], [-2, 3, -4], skin('beak'), 'head'),
+        P('wattle', [2, 2, 2], [0, 8, -4], [-1, 1, -3], skin('wattle'), 'head'),
+        P('wingL', [1, 4, 6], [-3, 9, 0], [-1, -4, -3], skin('chicken_feather'), 'wingL'),
+        P('wingR', [1, 4, 6], [3, 9, 0], [0, -4, -3], skin('chicken_feather'), 'wingR'),
+        P('legL', [1, 4, 1], [-1.5, 4, 1], [-0.5, -4, -0.5], skin('beak'), 'legA'),
+        P('legR', [1, 4, 1], [1.5, 4, 1], [-0.5, -4, -0.5], skin('beak'), 'legB')],
+    },
+    rabbit: {
+      name: 'Rabbit', hp: 3, w: 0.4, h: 0.5, speed: 3.6, hop: true, shy: true, drops: [[304, 0, 1], [306, 0, 1]],
+      breed: [I.CARROT, B.FLOWER_YELLOW],
+      parts: [P('body', [5, 5, 7], [0, 2, 1], [-2.5, 0, -3.5], skin('rabbit_fur')),
+        P('head', [5, 4, 5], [0, 5, -2], [-2.5, 0, -4], skin('rabbit_fur', 'rabbit_face'), 'head'),
+        P('earL', [1, 5, 2], [-1.5, 9, -4], [-0.5, 0, 0], skin('rabbit_fur'), 'head'),
+        P('earR', [1, 5, 2], [1.5, 9, -4], [-0.5, 0, 0], skin('rabbit_fur'), 'head'),
+        P('tail', [2, 2, 2], [0, 4, 4.5], [-1, 0, 0], skin('wool')),
+        ...legs4([2, 2, 2], 2, 1.5, 2, skin('rabbit_fur'), 3)],
+    },
+    wolf: {
+      name: 'Wolf', hp: 8, w: 0.6, h: 0.85, speed: 3.2, damage: 4, tame: true, pack: true, drops: [],
+      breed: [262, 263, 264, 265, 266, 267, 268, 269, 270, 304, 305],
+      parts: [P('body', [6, 6, 9], [0, 6, 1], [-3, 0, -4.5], skin('wolf_fur'), 'body'),
+        P('mane', [8, 7, 6], [0, 5.5, -3], [-4, 0, -3], skin('wolf_fur'), 'body'),
+        P('collar', [8.4, 2, 6.4], [0, 9.5, -3], [-4.2, 0, -3.2], skin('collar'), 'body', null, { when: m => m.tamed }),
+        P('head', [6, 6, 4], [0, 9.5, -6], [-3, -2, -4], skin('wolf_fur', 'wolf_face'), 'head'),
+        P('snout', [3, 3, 4], [0, 9.5, -6], [-1.5, -2, -8], skin('wolf_snout'), 'head'),
+        P('earL', [2, 2, 1], [0, 9.5, -6], [-3, 4, -2.5], skin('wolf_fur'), 'head'),
+        P('earR', [2, 2, 1], [0, 9.5, -6], [1, 4, -2.5], skin('wolf_fur'), 'head'),
+        P('tail', [2, 8, 2], [0, 10, 5], [-1, -8, -1], skin('wolf_fur'), 'tail', [0.7, 0, 0]),
+        ...legs4([2, 6, 2], 6, 1.5, -3, skin('wolf_fur'), 4)],
+    },
+    settler: {
+      name: 'Settler', hp: 20, w: 0.6, h: 1.95, speed: 2.4, settler: true, drops: [],
+      parts: [P('legL', [4, 12, 4], [-2, 12, 0], [-2, -12, -2], robe, 'legA'),
+        P('legR', [4, 12, 4], [2, 12, 0], [-2, -12, -2], robe, 'legB'),
+        P('body', [8, 12, 6], [0, 12, 0], [-4, 0, -3], robe),
+        P('head', [8, 10, 8], [0, 24, 0], [-4, 0, -4], skin('settler_skin', 'settler_face'), 'head'),
+        P('brim', [12, 1, 12], [0, 24, 0], [-6, 9, -6], skin('straw'), 'head', null, { when: is('farmer') }),
+        P('crown', [8, 3, 8], [0, 24, 0], [-4, 10, -4], skin('straw'), 'head', null, { when: is('farmer') }),
+        P('cap', [9, 3, 9], [0, 24, 0], [-4.5, 8.5, -4.5], skin('cap_leather'), 'head', null, { when: m => m.prof === 'mason' || m.prof === 'fletcher' }),
+        P('feather', [1, 5, 2], [0, 24, 0], [3, 10, -1], skin('chicken_feather'), 'head', null, { when: is('fletcher') }),
+        P('band', [8.6, 2, 8.6], [0, 24, 0], [-4.3, 7, -4.3], skin('wool'), 'head', null, { when: is('butcher') }),
+        P('armL', [4, 12, 4], [-6, 22, 0], [-2, -11, -2], robe, 'legB', [0, 0, 0.05]),
+        P('armR', [4, 12, 4], [6, 22, 0], [-2, -11, -2], robe, 'legA', [0, 0, -0.05])],
+    },
+    sentinel: {
+      name: 'Sentinel', hp: 100, w: 1.4, h: 2.7, speed: 1.7, golem: true, heavy: true, drops: [[258, 3, 5], [B.FLOWER_RED, 0, 2]],
+      parts: [P('legL', [6, 16, 5], [-4, 16, 0], [-3, -16, -2.5], skin('sentinel_body'), 'legA'),
+        P('legR', [6, 16, 5], [4, 16, 0], [-3, -16, -2.5], skin('sentinel_body'), 'legB'),
+        P('body', [18, 12, 11], [0, 16, 0], [-9, 0, -5.5], skin('sentinel_body')),
+        P('core', [4, 4, 1], [0, 16, 0], [-2, 4, -6.5], skin('sentinel_core')),
+        P('head', [8, 10, 8], [0, 28, -2], [-4, 0, -6], skin('sentinel_body', 'sentinel_face'), 'head'),
+        P('armL', [4, 30, 6], [-11, 28, 0], [-2, -28, -3], skin('sentinel_body'), 'golemArm'),
+        P('armR', [4, 30, 6], [11, 28, 0], [-2, -28, -3], skin('sentinel_body'), 'golemArm')],
+    },
+    shambler: {
+      name: 'Shambler', hp: 20, w: 0.6, h: 1.95, speed: 2.5, hostile: true, damage: 3, range: 35, burns: true, huntsSettlers: true,
+      drops: [[270, 0, 2]],
+      parts: [P('legL', [4, 12, 4], [-2, 12, 0], [-2, -12, -2], skin('shamb_pants'), 'legA'),
+        P('legR', [4, 12, 4], [2, 12, 0], [-2, -12, -2], skin('shamb_pants'), 'legB'),
+        P('body', [8, 12, 4], [0, 12, 0], [-4, 0, -2], skin('shamb_shirt')),
+        P('head', [8, 8, 8], [0, 24, 0], [-4, 0, -4], skin('shamb_skin', 'shamb_face'), 'head'),
+        P('armL', [4, 12, 4], [-6, 22, 0], [-2, -10, -2], skin('shamb_skin'), 'reach'),
+        P('armR', [4, 12, 4], [6, 22, 0], [-2, -10, -2], skin('shamb_skin'), 'reach')],
+    },
+    spider: {
+      name: 'Spider', hp: 16, w: 1.4, h: 0.9, speed: 3.2, hostile: true, damage: 2, range: 16, spider: true, drops: [[273, 0, 2]],
+      parts: [P('thorax', [6, 6, 6], [0, 5, 0], [-3, 0, -3], skin('spider_body')),
+        P('abdomen', [10, 8, 12], [0, 4, 3], [-5, 0, 0], skin('spider_body')),
+        P('head', [8, 8, 8], [0, 4, -3], [-4, 0, -8], skin('spider_body', 'spider_face'), 'head'),
+        ...[-2, -0.7, 0.7, 2].flatMap((z, i) => {
+          const spread = [0.7, 0.25, -0.25, -0.7][i];
+          return [P('legR' + i, [14, 2, 2], [3, 7, z], [0, -1, -1], skin('spider_leg'), 'spider' + i, [0, spread, -0.55]),
+            P('legL' + i, [14, 2, 2], [-3, 7, z], [-14, -1, -1], skin('spider_leg'), 'spider' + (i + 4), [0, -spread, 0.55])];
+        })],
+    },
+    archer: {
+      name: 'Bone Archer', hp: 20, w: 0.6, h: 1.99, speed: 2.5, hostile: true, ranged: true, range: 16, burns: true,
+      drops: [[275, 0, 2], [276, 0, 2]],
+      parts: [P('legL', [2, 12, 2], [-2, 12, 0], [-1, -12, -1], skin('bone_body'), 'legA'),
+        P('legR', [2, 12, 2], [2, 12, 0], [-1, -12, -1], skin('bone_body'), 'legB'),
+        P('body', [8, 12, 4], [0, 12, 0], [-4, 0, -2], skin('bone_body')),
+        P('head', [8, 8, 8], [0, 24, 0], [-4, 0, -4], skin('bone_skull', 'skull_face'), 'head'),
+        P('hood', [9, 8.5, 4], [0, 24, 0], [-4.5, 0, 1], skin('hood'), 'head'),
+        P('hoodTop', [9, 1.5, 9], [0, 24, 0], [-4.5, 8, -4.5], skin('hood'), 'head'),
+        P('armL', [2, 12, 2], [-5, 22, 0], [-1, -10, -1], skin('bone_body'), 'aim'),
+        P('armR', [2, 12, 2], [5, 22, 0], [-1, -10, -1], skin('bone_body'), 'aim'),
+        P('bow', [1, 1, 14], [-5, 22, 0], [-0.5, -11, -7], skin('log_side'), 'aim')],
+    },
+    puffcap: {
+      name: 'Puffcap', hp: 20, w: 0.6, h: 1.4, speed: 2.6, hostile: true, exploder: true, range: 16, drops: [[278, 0, 2]],
+      parts: [...legs4([3, 4, 3], 4, 2, 2, skin('puff_stalk')),
+        P('stalk', [6, 10, 5], [0, 4, 0], [-3, 0, -2.5], skin('puff_stalk', 'puff_face')),
+        P('cap', [12, 5, 12], [0, 14, 0], [-6, 0, -6], skin('puff_cap')),
+        P('capTop', [8, 2, 8], [0, 19, 0], [-4, 0, -4], skin('puff_cap'))],
+    },
+  };
+  const PASSIVE = ['pig', 'cow', 'sheep', 'chicken'];
+
+  // ------------------------------------------------------------------ mob ---
+  class Mob {
+    constructor(type, x, y, z) {
+      this.type = type; this.def = CC.MOBS[type];
+      this.x = x; this.y = y; this.z = z; this.vx = 0; this.vy = 0; this.vz = 0;
+      this.hw = this.def.w / 2; this.h = this.def.h;
+      this.hp = this.def.hp;
+      this.yaw = this.wantYaw = Math.random() * TAU; this.headYaw = 0; this.headPitch = 0;
+      this.onGround = false; this.inWater = false;
+      this.phase = 0; this.walk = 0; this.swing = 0;
+      this.hurt = 0; this.invuln = 0; this.dead = 0; this.knock = 0;
+      this.wander = Math.random() * 3; this.moving = false; this.panic = 0;
+      this.attackCD = 0; this.aggro = false; this.burnT = 0; this.peak = y;
+      this.light = [1, 0]; this.lightT = Math.random() * 0.5; this.sky = true;
+      this.target = null; this.revenge = null;
+      this.age = 0;                  // negative while a baby; counts up to 0, then it's grown
+      this.love = 0; this.breedCD = 0;
+      this.fuse = 0; this.stuck = 0; this.lastX = x; this.lastZ = z; this.detour = 0;
+    }
+
+    get baby() { return this.age < 0; }
+    setBaby() { this.age = -1200; this.hw = this.def.w / 4; this.h = this.def.h / 2; }
+
+    // Returns false when the mob should be removed.
+    update(ctx, dt) {
+      const d = this.def, p = ctx.player, w = ctx.world;
+      if (this.dead) { this.dead += dt; this.physics(ctx, dt, 0); return this.dead < 0.8; }
+      this.hurt = Math.max(0, this.hurt - dt); this.invuln -= dt; this.attackCD -= dt;
+      this.swing = Math.max(0, this.swing - dt * 3); this.knock -= dt;
+      this.love = Math.max(0, this.love - dt); this.breedCD -= dt;
+      if (this.age < 0 && (this.age += dt) >= 0) { this.age = 0; this.hw = d.w / 2; this.h = d.h; }
+      if ((this.lightT -= dt) <= 0) {
+        this.lightT = 0.5;
+        this.light = lightAt(w, this.x, this.y + this.h * 0.6, this.z);
+        this.sky = CC.openSky(w, this.x, this.y + this.h, this.z);
+        if (this.love > 0) ctx.particles('heart_p', this.x, this.y + this.h, this.z, 1, 0.6);
+      }
+      const pdist = Math.hypot(p.x - this.x, p.z - this.z);
+
+      // Monsters give up when far away (they respawn closer).
+      if (d.hostile && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
+
+      // Undead burn in sunlight.
+      if (d.burns && !ctx.isNight() && this.sky && !this.inWater) {
+        if ((this.burnT += dt) >= 1) { this.burnT = 0; this.damage(1, null, ctx); ctx.sound('fizz', this); ctx.particles('smoke', this.x, this.y + this.h, this.z, 3, 0.4); }
+      }
+
+      this.target = this.pickTarget(ctx);
+      let speed = 0, goal = null;
+      const t = this.target;
+
+      if (this.sitting) {
+        this.lookAt(p, dt);
+      } else if (t && !d.golem && !d.hostile && !d.tame) {
+        // (no passive mob attacks)
+      } else if (t) {
+        const tdx = t.x - this.x, tdz = t.z - this.z, td = Math.hypot(tdx, tdz), tdy = t.y - this.y;
+        this.lookAt(t, dt);
+        if (d.ranged) {
+          // Keep a comfortable distance and shoot when there's a clear line.
+          const see = sees(w, this.x, this.y + this.h * 0.85, this.z, t.x, t.y + (t.h || 1.6) * 0.8, t.z);
+          if (td > 12 || !see) { goal = t; speed = d.speed; }
+          else if (td < 6) { this.wantYaw = Math.atan2(tdx, tdz); speed = d.speed * 0.8; }
+          else { this.wantYaw = Math.atan2(-tdx, -tdz) + (Math.sin(this.phase * 0.3) > 0 ? 1.4 : -1.4); speed = d.speed * 0.4; }
+          if (see && td < 16 && this.attackCD <= 0) {
+            this.attackCD = ctx.difficulty() === 'hard' ? 1.2 : 2;
+            ctx.shoot(this, t);
+          }
+        } else if (d.exploder) {
+          // Creep up, then stop, hiss and swell; walking away cancels it.
+          const see = sees(w, this.x, this.y + 1, this.z, t.x, t.y + 1, t.z);
+          if (this.fuse > 0 || (td < 3 && see)) {
+            if (this.fuse === 0) ctx.sound('hiss', this);
+            this.fuse += dt;
+            if (td > 7) this.fuse = 0;
+            if (this.fuse >= 1.5) { ctx.explode(this.x, this.y + 0.6, this.z, 3, this); this.dead = 1; this.hp = 0; return false; }
+          } else { goal = t; speed = d.speed; }
+        } else {
+          goal = t; speed = d.speed * (d.golem ? 1 : d.tame ? 1.2 : 1);
+          const reach = this.hw + (t.hw || 0.3) + 0.8;
+          if (td < reach && tdy > -1.5 && tdy < this.h && this.attackCD <= 0) this.melee(t, ctx);
+          if (d.spider && this.onGround && td > 2 && td < 5 && Math.random() < dt * 1.2) {   // pounce
+            this.vy = 6.5; this.vx = tdx / td * 7; this.vz = tdz / td * 7; this.knock = 0.4;
+          }
+        }
+        if (d.hostile && Math.random() < dt * 0.15) ctx.sound('grunt', this);
+      } else if (this.panic > 0) {
+        this.panic -= dt;
+        if ((this.wander -= dt) <= 0) { this.wander = 0.8 + Math.random(); this.wantYaw = Math.random() * TAU; }
+        speed = d.speed * 1.6;
+      } else {
+        goal = this.idleGoal(ctx, dt);
+        speed = goal ? d.speed * (goal.fast ? 1 : 0.6) : 0;
+        if (!goal) {
+          if ((this.wander -= dt) <= 0) {
+            this.moving = !this.moving && Math.random() < 0.6;
+            this.wander = this.moving ? 1.5 + Math.random() * 3 : 2 + Math.random() * 5;
+            if (this.moving) this.wantYaw = Math.random() * TAU;
+          }
+          speed = this.moving ? d.speed * 0.5 : 0;
+          if (pdist < 8 && Math.random() < 0.3) this.lookAt(p, dt); else { this.headYaw *= 1 - Math.min(1, dt * 3); this.headPitch *= 1 - Math.min(1, dt * 3); }
+        }
+      }
+      if (this.fuse > 0 && (!t || !d.exploder)) this.fuse = Math.max(0, this.fuse - dt);
+      if (this.trading) { speed = 0; this.lookAt(p, dt); }
+
+      if (goal) {
+        if (this.detour > 0) this.detour -= dt;
+        else this.wantYaw = Math.atan2(-(goal.x - this.x), -(goal.z - this.z));
+        if (Math.hypot(goal.x - this.x, goal.z - this.z) < (goal.near || 0.6)) speed = 0;
+      }
+
+      // Turn smoothly toward where we want to go.
+      const turn = ((this.wantYaw - this.yaw) % TAU + TAU * 1.5) % TAU - Math.PI;
+      this.yaw += Math.max(-dt * 7, Math.min(dt * 7, turn));
+
+      // Don't walk off big drops (unless chasing someone up close).
+      if (speed && this.onGround && !(t && Math.hypot(t.x - this.x, t.z - this.z) < 3)) {
+        const ax = this.x - Math.sin(this.yaw) * (this.hw + 0.5), az = this.z - Math.cos(this.yaw) * (this.hw + 0.5);
+        let floor = false;
+        for (let k = 0; k <= 3 && !floor; k++) {
+          const id = w.get(Math.floor(ax), Math.floor(this.y) - k, Math.floor(az));
+          floor = CC.SOLID[id] || id === B.WATER;
+        }
+        if (!floor) { speed = 0; this.wantYaw += Math.PI; this.wander = 0.5; this.detour = 0.6; }
+      }
+      // Stuck against something while trying to get somewhere: try a sideways detour.
+      if (goal && speed && (this.stuckT = (this.stuckT || 0) + dt) > 1.5) {
+        this.stuckT = 0;
+        if (Math.hypot(this.x - this.lastX, this.z - this.lastZ) < 0.5) { this.wantYaw += (Math.random() < 0.5 ? 1 : -1) * (0.8 + Math.random()); this.detour = 1.2; }
+        this.lastX = this.x; this.lastZ = this.z;
+      }
+      this.physics(ctx, dt, speed, t);
+      return true;
+    }
+
+    // Who (if anyone) should this mob go after right now?
+    pickTarget(ctx) {
+      const d = this.def, p = ctx.player;
+      const alive = e => e && !e.dead && (e !== p || ctx.alive());
+      const near = (e, r) => alive(e) && dist2(e, this) < r * r && Math.abs(e.y - this.y) < 12;
+      const canPlayer = ctx.canTarget();
+      if (this.revenge && near(this.revenge, 24) && (this.revenge !== p || canPlayer)) return this.revenge;
+      this.revenge = null;
+      if (d.hostile) {
+        const dark = ctx.isNight() || !this.sky;
+        if (d.spider && !dark && !this.aggro) return null;
+        if (canPlayer && near(p, d.range)) return p;
+        if (d.huntsSettlers) return ctx.nearest(this, 24, m => m.def.settler);
+        return null;
+      }
+      if (d.golem) {
+        if (this.angry > 0 && canPlayer && near(p, 24)) return p;
+        return ctx.nearest(this, 16, m => m.def.hostile && !m.def.exploder);
+      }
+      if (d.tame && this.tamed) {
+        if (this.sitting) return null;
+        const foe = ctx.ownerFoe();
+        return foe && near(foe, 16) && !foe.def.exploder && !foe.tamed ? foe : null;
+      }
+      if (d.tame && !this.tamed && Math.random() < 0.002) this.hunting = ctx.nearest(this, 12, m => m.type === 'rabbit');
+      if (this.hunting && near(this.hunting, 16)) return this.hunting;
+      return null;
+    }
+
+    // What a calm mob wants to walk to: home, its owner, a parent, a mate, or you holding its food.
+    idleGoal(ctx, dt) {
+      const d = this.def, p = ctx.player;
+      if (d.settler) return this.settlerGoal(ctx);
+      if (d.golem && this.home) {
+        if (dist2(this, this.home) > 22 * 22) return { x: this.home.x, z: this.home.z, near: 4 };
+        return null;
+      }
+      if (this.tamed) {
+        const pd = Math.hypot(p.x - this.x, p.z - this.z);
+        if (pd > 14 && p.onGround && ctx.alive()) {                         // catch up by teleporting
+          this.x = p.x + (Math.random() - 0.5) * 2; this.z = p.z + (Math.random() - 0.5) * 2; this.y = p.y + 0.1;
+          return null;
+        }
+        if (pd > 5) return { x: p.x, z: p.z, near: 2.5, fast: true };
+      }
+      if (this.love > 0) {
+        const mate = ctx.nearest(this, 8, m => m.type === this.type && m !== this && m.love > 0 && !m.baby);
+        if (mate) {
+          if (dist2(mate, this) < 1.6 * 1.6) ctx.breed(this, mate);
+          return { x: mate.x, z: mate.z, near: 0.8 };
+        }
+      }
+      if (this.baby && !this.tamed) {
+        const parent = ctx.nearest(this, 10, m => m.type === this.type && !m.baby);
+        if (parent && dist2(parent, this) > 9) return { x: parent.x, z: parent.z, near: 2 };
+      }
+      if (d.breed && ctx.alive()) {
+        const s = ctx.heldItem();
+        if (s && d.breed.includes(s.id) && Math.hypot(p.x - this.x, p.z - this.z) < 10) { this.lookAt(p, dt); return { x: p.x, z: p.z, near: 2 }; }
+      }
+      if (d.shy && ctx.alive() && Math.hypot(p.x - this.x, p.z - this.z) < 6 && !(ctx.heldItem() && d.breed.includes(ctx.heldItem().id))) {
+        return { x: this.x * 2 - p.x, z: this.z * 2 - p.z, fast: true };
+      }
+      return null;
+    }
+
+    // Settlers head home at night, avoid monsters, and wander the village by day.
+    settlerGoal(ctx) {
+      const threat = ctx.nearest(this, 8, m => m.def.hostile && !m.dead);
+      if (threat) return { x: this.x * 2 - threat.x, z: this.z * 2 - threat.z, fast: true };
+      if (!this.home) return null;
+      const b = this.box, inside = b && this.x >= b[0] && this.x <= b[2] + 1 && this.z >= b[1] && this.z <= b[3] + 1;
+      if (ctx.isNight()) {
+        if (!inside) return Math.hypot(this.x - this.doorOut.x, this.z - this.doorOut.z) > 1 ? { x: this.doorOut.x, z: this.doorOut.z, near: 0.7 } : { x: this.doorIn.x, z: this.doorIn.z, near: 0.3 };
+        return { x: this.home.x, z: this.home.z, near: 0.8 };
+      }
+      if (inside) return Math.hypot(this.x - this.doorIn.x, this.z - this.doorIn.z) > 0.8 ? { x: this.doorIn.x, z: this.doorIn.z, near: 0.4 } : { x: this.doorOut.x, z: this.doorOut.z, near: 0.4 };
+      if (!this.stroll || Math.random() < 0.002) {
+        const c = this.center || this.home;
+        this.stroll = { x: c.x + (Math.random() - 0.5) * 36, z: c.z + (Math.random() - 0.5) * 36, near: 1.5 };
+      }
+      if (Math.hypot(this.stroll.x - this.x, this.stroll.z - this.z) < 1.5) { if (Math.random() < 0.01) this.stroll = null; return null; }
+      return this.stroll;
+    }
+
+    melee(t, ctx) {
+      const d = this.def;
+      this.attackCD = d.golem ? 1.2 : 1;
+      this.swing = 1;
+      let dmg = d.damage || 2;
+      if (d.golem) dmg = 7 + Math.floor(Math.random() * 15);
+      if (t === ctx.player) {
+        ctx.hurtPlayer(d.golem ? dmg : ctx.scaleDamage(dmg), d.name, this.x, this.z, this);
+        if (d.golem) ctx.player.vy = 9;
+      } else if (t.damage(dmg, this, ctx) && d.golem) t.vy = 9;
+    }
+
+    lookAt(p, dt) {
+      const hy = Math.atan2(-(p.x - this.x), -(p.z - this.z));
+      let rel = ((hy - this.yaw) % TAU + TAU * 1.5) % TAU - Math.PI;
+      rel = Math.max(-1.2, Math.min(1.2, rel));
+      this.headYaw += (rel - this.headYaw) * Math.min(1, dt * 8);
+      const pitch = Math.atan2(((p.y || 0) + 1.5) - (this.y + this.h), Math.hypot(p.x - this.x, p.z - this.z));
+      this.headPitch += (Math.max(-0.8, Math.min(0.8, -pitch)) - this.headPitch) * Math.min(1, dt * 8);
+    }
+
+    physics(ctx, dt, speed, target) {
+      const w = ctx.world, d = this.def;
+      if (d.hop && speed && this.onGround) this.vy = 5.5;                     // rabbits move in hops
+      const mul = d.hop && this.onGround && !this.dead ? 0 : 1;
+      const fx = -Math.sin(this.yaw) * speed * mul, fz = -Math.cos(this.yaw) * speed * mul;
+      const grip = Math.min(1, (this.knock > 0 ? 1 : this.onGround ? 10 : d.hop ? 6 : 2) * dt);
+      this.vx += (fx - this.vx) * grip;
+      this.vz += (fz - this.vz) * grip;
+      this.inWater = w.get(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z)) === B.WATER;
+      this.vy -= 30 * dt;
+      if (this.inWater) this.vy = Math.min(this.vy + 44 * dt, 2.2);
+      if (d.flutter && !this.onGround) this.vy = Math.max(this.vy, -3);
+      const wasGround = this.onGround;
+      const wall = moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
+      if (wall && speed) {
+        if (d.spider && target) this.vy = 3.5;                     // spiders climb walls
+        else if (this.onGround || this.inWater) this.vy = 8.4;     // hop up one block
+      }
+      if (this.onGround) {
+        const fell = this.peak - this.y;
+        if (!wasGround && fell > 3.5 && !d.flutter && !d.heavy && !this.inWater) this.damage(Math.floor(fell - 3), null, ctx);
+        this.peak = this.y;
+      } else if (this.y > this.peak || this.inWater) this.peak = this.y;
+      const v = Math.hypot(this.vx, this.vz);
+      this.walk += (Math.min(1, v / 2) - this.walk) * Math.min(1, dt * 8);
+      this.phase += v * dt * 3.2;
+    }
+
+    // Take damage. from: a Mob, { x, z, player: true } for the player, or null. Returns true if it landed.
+    damage(amount, from, ctx, knockMul) {
+      if (this.dead || this.invuln > 0) return false;
+      this.hp -= amount; this.hurt = 0.35; this.invuln = 0.5;
+      if (from) {
+        const dx = this.x - from.x, dz = this.z - from.z, l = Math.hypot(dx, dz) || 1, k = this.def.heavy ? 0 : 6 * (knockMul || 1);
+        this.vx = dx / l * k; this.vz = dz / l * k; if (k) this.vy = 5.5; this.knock = 0.35;
+        this.aggro = true;
+        const attacker = from.player ? ctx.player : from instanceof Mob ? from : null;
+        if (attacker && (this.def.hostile || this.def.golem || this.def.tame) && attacker !== this) this.revenge = attacker;
+        if (from.player) ctx.hitByPlayer(this);
+      }
+      if (this.sitting) this.sitting = false;
+      if (!this.def.hostile && !this.def.golem && !(this.def.tame && this.revenge)) { this.panic = 5; this.wander = 0; }
+      ctx.sound('mobhurt', this);
+      if (this.hp <= 0) {
+        this.dead = 1e-4;
+        if (!this.baby) {
+          const drops = typeof this.def.drops === 'function' ? this.def.drops(this) : this.def.drops;
+          for (const [id, lo, hi] of drops) {
+            const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+            if (n > 0) ctx.spawnDrop({ id, count: n, dmg: 0 }, this.x, this.y + 0.5, this.z);
+          }
+        }
+        ctx.onKill(this, from);
+      }
+      return true;
+    }
+
+    // Draw calls for this mob. cam: camera position.
+    draws(cam, renderer, out) {
+      const d = this.def;
+      let base = M.mul(M.translate(this.x - cam.x, this.y - cam.y - (this.sitting ? 0.18 : 0), this.z - cam.z), M.rotY(this.yaw));
+      if (this.dead) base = M.mul(base, M.rotZ(Math.min(1, this.dead * 4) * Math.PI / 2));
+      if (this.baby) base = M.mul(base, M.scale(0.5));
+      if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; base = M.mul(base, [s, 0, 0, 0, 0, 1 + this.fuse * 0.05, 0, 0, 0, 0, s, 0, 0, 0, 0, 1]); }
+      const sw = Math.sin(this.phase) * 0.8 * this.walk, hurt = this.hurt > 0 || this.dead ? 1 : 0;
+      const flash = this.fuse > 0 && Math.floor(this.fuse * 6) % 2 ? 1 : 0;
+      for (const part of d.parts) {
+        if (part.when && !part.when(this)) continue;
+        let rx = part.r[0], ry = part.r[1], rz = part.r[2];
+        const a = part.a;
+        if (a === 'legA') rx += sw;
+        else if (a === 'legB') rx -= sw;
+        else if (a === 'head') { rx += this.headPitch; ry += this.headYaw; }
+        else if (a === 'reach') rx += 1.45 + Math.sin(this.phase * 0.5) * 0.06 - Math.sin(this.swing * Math.PI) * 0.6;
+        else if (a === 'aim') rx += this.target ? 1.5 : sw * 0.5;
+        else if (a === 'golemArm') rx += this.swing > 0 ? -Math.sin(this.swing * Math.PI) * 1.8 : sw * 0.6;
+        else if (a === 'tail') rx += this.tamed ? 0.5 - Math.min(0.4, (20 - this.hp) * 0.03) : 0;
+        else if (a === 'wingL' || a === 'wingR') rz += (this.onGround ? 0 : Math.abs(Math.sin(this.phase * 6 + performance.now() / 60)) * 0.9) * (a === 'wingL' ? -1 : 1);
+        else if (a && a.startsWith('spider')) {
+          const i = +a.slice(6), s = Math.sin(this.phase * 1.4 + i * 1.6) * 0.35 * this.walk;
+          ry += s; rz += Math.abs(s) * (i < 4 ? 1 : -1) * 0.6;
+        }
+        if (this.sitting) {
+          if (part.back) rx -= 1.3;
+          if (a === 'body') rx -= 0.35;
+          if (a === 'tail') rx += 0.8;
+        }
+        let m = M.mul(base, M.translate(part.p[0] / 16, part.p[1] / 16, part.p[2] / 16));
+        if (this.baby && a === 'head') m = M.mul(m, M.scale(1.4));
+        if (ry) m = M.mul(m, M.rotY(ry));
+        if (rx) m = M.mul(m, M.rotX(rx));
+        if (rz) m = M.mul(m, M.rotZ(rz));
+        m = M.mul(m, M.translate(part.f[0] / 16, part.f[1] / 16, part.f[2] / 16));
+        const tiles = typeof part.t === 'function' ? part.t(this) : part.t;
+        const key = this.type + '.' + part.n + (typeof part.t === 'function' ? '.' + tiles.join('-') : '');
+        out.push({ mesh: renderer.boxMesh(key, part.s[0], part.s[1], part.s[2], tiles), model: new Float32Array(m), light: this.light, hurt, flash });
+      }
+    }
+
+    // Extra state that's saved with the world.
+    saveExtra() {
+      const e = {};
+      for (const k of ['prof', 'level', 'xp', 'offers', 'home', 'doorIn', 'doorOut', 'box', 'center', 'tamed', 'sitting', 'sheared', 'village']) if (this[k] !== undefined) e[k] = this[k];
+      if (this.age < 0) e.age = Math.round(this.age);
+      return e;
+    }
+  }
+  CC.Mob = Mob;
+
+  // ----------------------------------------------------------------- arrow ---
+  class Arrow {
+    constructor(x, y, z, vx, vy, vz, shooter, crit) {
+      this.x = x; this.y = y; this.z = z; this.vx = vx; this.vy = vy; this.vz = vz;
+      this.shooter = shooter; this.crit = crit; this.stuck = false; this.age = 0;
+      this.light = [1, 0];
+    }
+    update(ctx, dt, ents) {
+      this.age += dt;
+      if (this.stuck) {
+        // Arrows the player shot can be picked back up.
+        const p = ctx.player;
+        if (this.shooter === p && ctx.alive() && this.age > 0.5 && Math.abs(p.x - this.x) < 1.2 && Math.abs(p.z - this.z) < 1.2 && Math.abs(p.y + 0.9 - this.y) < 1.6) {
+          if (ctx.creative() || ctx.give({ id: I.ARROW, count: 1, dmg: 0 }) === 0) { ctx.sound('pop'); return false; }
+        }
+        return this.age < 60;
+      }
+      const w = ctx.world;
+      this.vy -= 20 * dt;
+      const drag = Math.pow(0.99, dt * 20);
+      this.vx *= drag; this.vy *= drag; this.vz *= drag;
+      const v = Math.hypot(this.vx, this.vy, this.vz), step = v * dt;
+      const dx = this.vx / v, dy = this.vy / v, dz = this.vz / v;
+      const block = CC.raycast(w, this.x, this.y, this.z, dx, dy, dz, step);
+      const limit = block && CC.SOLID[block.id] ? block.t : step;
+      // Did it hit a mob or the player before the block?
+      let hit = ents.raycast(this.x, this.y, this.z, dx, dy, dz, limit, m => m !== this.shooter);
+      const p = ctx.player;
+      if (this.shooter !== p && ctx.alive() && !ctx.creative()) {
+        const t = rayBox(this.x, this.y, this.z, dx, dy, dz, limit, p.x - p.hw, p.y, p.z - p.hw, p.x + p.hw, p.y + p.h, p.z + p.hw);
+        if (t !== null && (!hit || t < hit.t)) hit = { player: true, t };
+      }
+      if (hit) {
+        let dmg = Math.ceil(v / 10);
+        if (this.crit) dmg += Math.floor(Math.random() * (dmg / 2 + 2));
+        if (hit.player) ctx.hurtPlayer(ctx.scaleDamage(dmg), this.shooter.def ? this.shooter.def.name : 'arrow', this.x - dx, this.z - dz, this.shooter.def ? this.shooter : null);
+        else hit.mob.damage(dmg, this.shooter === p ? { x: this.x - dx * 2, z: this.z - dz * 2, player: true, arrow: true } : this.shooter, ctx, 0.6);
+        return false;
+      }
+      if (block && CC.SOLID[block.id]) {
+        this.x += dx * (block.t - 0.05); this.y += dy * (block.t - 0.05); this.z += dz * (block.t - 0.05);
+        this.stuck = true; this.age = 0; ctx.sound('step', this);
+        return true;
+      }
+      this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+      if ((this.lt = (this.lt || 0) - dt) <= 0) { this.lt = 0.5; this.light = lightAt(w, this.x, this.y, this.z); }
+      return this.y > -20 && this.age < 30;
+    }
+    draws(cam, renderer, out) {
+      const h = Math.hypot(this.vx, this.vz);
+      if (!this.stuck) { this.yaw = Math.atan2(-this.vx, -this.vz); this.pitch = Math.atan2(this.vy, h); }
+      let m = M.mul(M.translate(this.x - cam.x, this.y - cam.y, this.z - cam.z), M.rotY(this.yaw));
+      m = M.mul(m, M.rotX(this.pitch));
+      m = M.mul(m, M.translate(-0.5 / 16, -0.5 / 16, -8 / 16));
+      const t = T('log_side');
+      out.push({ mesh: renderer.boxMesh('arrow', 1, 1, 9, [t, t, t, t, t, T('flint')]), model: new Float32Array(m), light: this.light, hurt: 0 });
+    }
+  }
+  function rayBox(ox, oy, oz, dx, dy, dz, maxT, x0, y0, z0, x1, y1, z1) {
+    const lo = [x0, y0, z0], hi = [x1, y1, z1], o = [ox, oy, oz], d = [dx, dy, dz];
+    let t0 = 0, t1 = maxT;
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(d[k]) < 1e-9) { if (o[k] < lo[k] || o[k] > hi[k]) return null; continue; }
+      let a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+      if (a > b) { const t = a; a = b; b = t; }
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      if (t0 > t1) return null;
+    }
+    return t0;
+  }
+
+  // ------------------------------------------------------------- particles ---
+  class Particle {
+    constructor(tile, x, y, z, spread, size) {
+      this.tile = tile; this.x = x; this.y = y; this.z = z;
+      const a = Math.random() * TAU, s = Math.random() * spread;
+      this.vx = Math.cos(a) * s; this.vz = Math.sin(a) * s; this.vy = (Math.random() * 1.2 + 0.4) * spread;
+      this.life = this.max = 0.6 + Math.random() * 0.8; this.size = size || 2;
+      this.grav = tile === 'smoke' || tile === 'heart_p' ? -1.5 : 14;
+    }
+    update(ctx, dt) {
+      this.life -= dt;
+      this.vy -= this.grav * dt;
+      this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+      this.vx *= 0.96; this.vz *= 0.96;
+      if (this.grav > 0 && CC.SOLID[ctx.world.get(Math.floor(this.x), Math.floor(this.y), Math.floor(this.z))]) { this.vy = 0; this.vx = this.vz = 0; this.y = Math.floor(this.y) + 1; }
+      return this.life > 0;
+    }
+    draws(cam, renderer, out) {
+      const s = this.size * (this.tile === 'smoke' ? 0.6 + (1 - this.life / this.max) * 1.4 : this.life / this.max);
+      let m = M.translate(this.x - cam.x, this.y - cam.y, this.z - cam.z);
+      m = M.mul(m, M.scale(s / 16));
+      m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
+      const t = typeof this.tile === 'number' ? this.tile : T(this.tile);
+      out.push({ mesh: renderer.boxMesh('p' + t, 1, 1, 1, [t, t, t, t, t, t]), model: new Float32Array(m), light: [1, this.tile === 'spark' ? 1 : 0.3], hurt: 0 });
+    }
+  }
+
+  // --------------------------------------------------------- dropped item ---
+  class Drop {
+    constructor(stack, x, y, z, vx, vy, vz, delay) {
+      this.stack = stack;
+      this.x = x; this.y = y; this.z = z; this.vx = vx || 0; this.vy = vy || 0; this.vz = vz || 0;
+      this.hw = 0.125; this.h = 0.25; this.age = 0; this.delay = delay === undefined ? 0.5 : delay;
+      this.spin = Math.random() * TAU; this.light = [1, 0]; this.lightT = 0; this.onGround = false;
+    }
+    update(ctx, dt, ents) {
+      const w = ctx.world;
+      this.age += dt; this.delay -= dt;
+      if (this.age > 300) return false;
+      if ((this.lightT -= dt) <= 0) {
+        this.lightT = 1; this.light = lightAt(w, this.x, this.y, this.z);
+        // Matching items lying close together merge into one stack.
+        for (const o of ents.drops) {
+          if (o !== this && o.stack.count && o.stack.id === this.stack.id && (o.stack.dmg || 0) === (this.stack.dmg || 0) &&
+              Math.abs(o.x - this.x) < 0.8 && Math.abs(o.y - this.y) < 0.8 && Math.abs(o.z - this.z) < 0.8 &&
+              this.stack.count + o.stack.count <= CC.maxStack(this.stack.id)) { this.stack.count += o.stack.count; o.stack.count = 0; }
+        }
+      }
+      if (!this.stack.count) return false;
+      const inWater = w.get(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z)) === B.WATER;
+      this.vy = inWater ? Math.min(this.vy + 20 * dt, 1) : this.vy - 18 * dt;
+      const f = Math.pow(this.onGround ? 0.002 : 0.4, dt);
+      this.vx *= f; this.vz *= f;
+      if (boxHits(w, this.x, this.y, this.z, this.hw, this.h)) this.y = Math.floor(this.y) + 1.01;   // pushed out of blocks
+      moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
+      const p = ctx.player;
+      if (this.delay <= 0 && ctx.alive() && Math.abs(p.x - this.x) < 1.4 && Math.abs(p.z - this.z) < 1.4 && this.y > p.y - 0.8 && this.y < p.y + 2.2) {
+        const left = ctx.give(this.stack);
+        if (left < this.stack.count) ctx.sound('pop');
+        this.stack.count = left;
+        if (!left) return false;
+      }
+      return true;
+    }
+    draws(cam, renderer, out) {
+      const id = this.stack.id, flat = id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3;
+      const copies = this.stack.count > 16 ? 3 : this.stack.count > 1 ? 2 : 1;
+      for (let k = 0; k < copies; k++) {
+        let m = M.translate(this.x - cam.x + k * 0.07, this.y - cam.y + 0.12 + Math.sin(this.age * 2.2 + this.spin) * 0.06 + k * 0.05, this.z - cam.z + k * 0.05);
+        m = M.mul(m, M.rotY(this.age * 1.6 + this.spin));
+        m = M.mul(m, M.scale(flat ? 0.4 : 0.25));
+        m = M.mul(m, M.translate(-0.5, 0, -0.5));
+        out.push({ mesh: renderer.handMesh(id), model: new Float32Array(m), light: this.light, hurt: 0 });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------- manager ---
+  CC.Entities = class {
+    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.spawnT = 2; }
+
+    update(ctx, dt, radius) {
+      const p = ctx.player, r2 = radius * radius;
+      const near = e => (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < r2 && ctx.world.chunk(Math.floor(e.x) >> 4, Math.floor(e.z) >> 4);
+      this.born = []; this.updating = true;            // mobs born during the update (babies) wait in "born"
+      this.mobs = this.mobs.filter(m => !near(m) || m.update(ctx, dt));
+      this.updating = false;
+      this.mobs.push(...this.born);
+      this.drops = this.drops.filter(d => !near(d) || d.update(ctx, dt, this));
+      this.arrows = this.arrows.filter(a => !near(a) || a.update(ctx, dt, this));
+      this.parts = this.parts.filter(q => q.update(ctx, dt));
+      if ((this.spawnT -= dt) <= 0) { this.spawnT = 1; this.spawn(ctx, radius); }
+    }
+
+    addDrop(stack, x, y, z, vx, vy, vz, delay) {
+      if (vx === undefined) { const a = Math.random() * TAU; vx = Math.cos(a) * 1.5; vz = Math.sin(a) * 1.5; vy = 3.5; }
+      this.drops.push(new Drop(stack, x, y, z, vx, vy, vz, delay));
+    }
+    addMob(type, x, y, z) { const m = new Mob(type, x, y, z); (this.updating ? this.born : this.mobs).push(m); return m; }
+    addArrow(x, y, z, vx, vy, vz, shooter, crit) { this.arrows.push(new Arrow(x, y, z, vx, vy, vz, shooter, crit)); }
+    particles(tile, x, y, z, n, spread, size) {
+      for (let i = 0; i < n && this.parts.length < 400; i++) this.parts.push(new Particle(tile, x, y, z, spread || 1, size));
+    }
+    nearest(from, r, test) {
+      let best = null, bd = r * r;
+      for (const m of this.mobs) {
+        if (m === from || m.dead || !test(m)) continue;
+        const d = dist2(m, from);
+        if (d < bd && Math.abs(m.y - from.y) < 10) { bd = d; best = m; }
+      }
+      return best;
+    }
+
+    // Natural spawning. Animals appear in groups; monsters in the dark.
+    spawn(ctx, radius) {
+      const w = ctx.world, p = ctx.player, gen = w.gen;
+      let passive = 0, hostile = 0;
+      for (const m of this.mobs) if (m.def.hostile) hostile++; else if (!m.def.settler && !m.def.golem && !m.tamed) passive++;
+      const spot = (minD, maxD) => {
+        const a = Math.random() * TAU, d = minD + Math.random() * Math.min(maxD - minD, radius - minD);
+        const x = Math.floor(p.x + Math.cos(a) * d), z = Math.floor(p.z + Math.sin(a) * d);
+        return w.chunk(x >> 4, z >> 4) ? [x, z] : null;
+      };
+      const free = (x, y, z) => !CC.SOLID[w.get(x, y, z)] && !CC.SOLID[w.get(x, y + 1, z)] && w.get(x, y, z) !== B.WATER;
+
+      if (passive < 12 && Math.random() < 0.35) {
+        const s = spot(24, 64);
+        if (s) {
+          // Find the ground under any trees.
+          let y = -1, ground = 0;
+          for (let yy = H - 2; yy > CC.SEA; yy--) {
+            const id = w.get(s[0], yy, s[1]);
+            if (id === B.GRASS || id === B.SNOW || id === B.SAND) { y = yy; ground = id; break; }
+            if (CC.SOLID[id] && !CC.LEAF[id] && id !== B.LOG && id !== B.PALE_LOG) break;
+          }
+          gen.column(s[0], s[1]);
+          const biome = gen.biome;
+          if (y > 0 && free(s[0], y + 1, s[1]) && !CC.Villages.inside(gen, s[0], s[1])) {
+            let type, n = 2 + Math.floor(Math.random() * 3);
+            if (ground === B.GRASS) type = biome === 1 && Math.random() < 0.3 ? 'wolf' : Math.random() < 0.15 ? 'rabbit' : PASSIVE[Math.floor(Math.random() * PASSIVE.length)];
+            else if (ground === B.SNOW) type = Math.random() < 0.5 ? 'wolf' : 'rabbit';
+            else if (ground === B.SAND && biome === 2) type = 'rabbit';
+            if (type === 'wolf') n = 2 + Math.floor(Math.random() * 3);
+            if (type) {
+              for (let i = 0; i < n; i++) {
+                const x = s[0] + Math.floor(Math.random() * 5) - 2, z = s[1] + Math.floor(Math.random() * 5) - 2;
+                if (w.get(x, y, z) === ground && free(x, y + 1, z)) {
+                  const m = this.addMob(type, x + 0.5, y + 1.01, z + 0.5);
+                  if (Math.random() < 0.1) m.setBaby();
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (ctx.hostileAllowed() && hostile < 10 && Math.random() < 0.6) {
+        for (let tries = 0; tries < 4; tries++) {
+          const s = spot(20, 44);
+          if (!s) continue;
+          const [x, z] = s, top = w.surface(x, z);
+          let y;
+          if (Math.random() < 0.5) {                      // on the surface, at night
+            if (!ctx.isNight() || CC.LEAF[w.get(x, top, z)]) continue;
+            y = top;
+          } else {                                       // somewhere in a cave
+            y = 5 + Math.floor(Math.random() * Math.max(1, Math.min(top - 8, p.y + 16) - 5));
+            if (CC.openSky(w, x, y + 1, z)) continue;
+          }
+          if (!CC.SOLID[w.get(x, y, z)] || !free(x, y + 1, z)) continue;
+          if (lightAt(w, x, y + 1, z)[1] > 0.5) continue;  // too close to a torch or lamp
+          if (Math.hypot(x - p.x, z - p.z) < 20) continue;
+          const roll = Math.random();
+          this.addMob(roll < 0.3 ? 'shambler' : roll < 0.58 ? 'archer' : roll < 0.82 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);
+          break;
+        }
+      }
+    }
+
+    // First living mob hit by a ray, or null. Returns { mob, t }.
+    raycast(ox, oy, oz, dx, dy, dz, maxT, test) {
+      let best = null;
+      for (const m of this.mobs) {
+        if (m.dead || (test && !test(m))) continue;
+        const t = rayBox(ox, oy, oz, dx, dy, dz, maxT, m.x - m.hw, m.y, m.z - m.hw, m.x + m.hw, m.y + m.h, m.z + m.hw);
+        if (t !== null && (!best || t < best.t)) best = { mob: m, t };
+      }
+      return best;
+    }
+
+    draws(cam, renderer, radius) {
+      const out = [], r2 = radius * radius;
+      for (const list of [this.mobs, this.drops, this.arrows, this.parts]) {
+        for (const e of list) if ((e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < r2) e.draws(cam, renderer, out);
+      }
+      return out;
+    }
+
+    // Animals, villagers, guards and dropped items are saved with the world; monsters are not.
+    save() {
+      return {
+        mobs: this.mobs.filter(m => !m.def.hostile && !m.dead).map(m => [m.type, +m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2), m.hp, +m.yaw.toFixed(2), m.saveExtra()]),
+        drops: this.drops.map(d => [d.stack.id, d.stack.count, d.stack.dmg || 0, +d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2), Math.round(d.age)]),
+      };
+    }
+    load(data) {
+      if (!data) return;
+      for (const [type, x, y, z, hp, yaw, extra] of data.mobs || []) {
+        if (!CC.MOBS[type]) continue;
+        const m = this.addMob(type, x, y, z); m.hp = hp; m.yaw = m.wantYaw = yaw;
+        if (extra) {
+          Object.assign(m, extra);
+          if (m.age < 0) { m.hw = m.def.w / 4; m.h = m.def.h / 2; }
+        }
+      }
+      for (const [id, count, dmg, x, y, z, age] of data.drops || []) {
+        const d = new Drop({ id, count, dmg }, x, y, z, 0, 0, 0, 0); d.age = age; this.drops.push(d);
+      }
+    }
+  };
+})();

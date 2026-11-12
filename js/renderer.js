@@ -7,7 +7,7 @@
 precision highp float; precision highp int;
 layout(location=0) in uint aA;
 layout(location=1) in uint aB;
-uniform mat4 uMVP;
+uniform mat4 uMVP, uModel;
 uniform vec3 uOrigin;
 uniform float uTime, uWaterLayer;
 out vec3 vUV; out vec2 vLight; out float vShade; out vec3 vPos; out float vWater;
@@ -24,14 +24,14 @@ void main() {
   vUV = vec3(uv, layer);
   vLight = vec2(float((aB >> 18u) & 63u), float((aB >> 24u) & 63u)) / 60.0;
   vShade = SHADE[int((aA >> 30u) & 3u)] * (0.52 + 0.16 * float((aB >> 30u) & 3u));
-  vPos = p + uOrigin;
+  vPos = (uModel * vec4(p, 1.0)).xyz + uOrigin;
   gl_Position = uMVP * vec4(vPos, 1.0);
 }`;
   const TERRAIN_FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 vUV; in vec2 vLight; in float vShade; in vec3 vPos; in float vWater;
 uniform sampler2DArray uTex;
-uniform float uAlphaTest, uMin, uSpec;
+uniform float uAlphaTest, uMin, uSpec, uHurt, uFlash;
 uniform vec3 uSkyColor, uFog, uGlow, uSun;
 uniform vec2 uFogRange, uLightScale;
 out vec4 o;
@@ -43,6 +43,8 @@ void main() {
   float lamp = max(0.0, pow(0.8, 15.0 * (1.0 - vLight.y * uLightScale.y)) - 0.036);
   vec3 light = min(max(uSkyColor * sky, vec3(uMin)) + vec3(1.0, 0.8, 0.55) * lamp, vec3(1.15));
   vec3 c = t.rgb * light * vShade;
+  c = mix(c, vec3(0.85, 0.08, 0.05) * max(0.35, light.r), uHurt * 0.6);   // mobs flash red when hit
+  c = mix(c, vec3(1.0), uFlash * 0.6);                                   // and white just before exploding
   float dist = length(vPos), a = t.a;
   vec3 dir = vPos / max(dist, 0.001);
   if (vWater > 0.5) {
@@ -135,7 +137,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       this.canvas = canvas;
       const gl = this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('This browser does not support WebGL2, which CloneCraft needs.');
-      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uOrigin', 'uTex', 'uTime', 'uWaterLayer', 'uAlphaTest', 'uMin', 'uSpec',
+      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uModel', 'uHurt', 'uFlash', 'uOrigin', 'uTex', 'uTime', 'uWaterLayer', 'uAlphaTest', 'uMin', 'uSpec',
         'uSkyColor', 'uFog', 'uGlow', 'uSun', 'uFogRange', 'uLightScale']);
       this.sky = this.program(SKY_VS, SKY_FS, ['uCam', 'uTan', 'uTop', 'uHorizon', 'uSun', 'uGlow', 'uNight']);
       this.cloud = this.program(CLOUD_VS, CLOUD_FS, ['uMVP', 'uY', 'uCam', 'uColor', 'uTime']);
@@ -147,6 +149,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       this.drawn = 0;
       this.scale = 1;            // Options > Video > Render Scale
       this.handMeshes = new Map();
+      this.boxes = new Map();
+      this.IDENT = new Float32Array(CC.mat4.identity());
 
       // All block textures live in one texture array: one layer per tile.
       const S = CC.TILE_SIZE;
@@ -195,9 +199,9 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
     handMesh(id) {
       let m = this.handMeshes.get(id);
       if (m) return m;
-      const lamp = CC.EMIT[id] * 4;
-      if (CC.SHAPE[id] === 1) {                  // plants: one flat card, visible from both sides
-        const t = CC.TEX_SIDE[id], v = new Uint32Array(16);
+      const lamp = id < 256 ? CC.EMIT[id] * 4 : 0;
+      if (id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3) {   // items, plants, torches: one flat card, both sides
+        const t = id >= 256 ? CC.ITEMS[id].tile : CC.TEX_SIDE[id], v = new Uint32Array(16);
         const quad = [[0, 0, 0, 16], [16, 0, 16, 16], [16, 16, 16, 0], [0, 16, 0, 0]];
         let n = 0;
         for (const order of [[0, 1, 2, 3], [3, 2, 1, 0]]) for (const k of order) {
@@ -206,9 +210,24 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         }
         m = this.makeMesh(v, n);
       } else {
-        m = this.cubeMesh(f => f === 2 ? CC.TEX_TOP[id] : f === 3 ? CC.TEX_BOT[id] : CC.TEX_SIDE[id], 60, lamp);
+        m = this.cubeMesh(f => CC.TEXF[id * 6 + f], 60, lamp);
       }
       this.handMeshes.set(id, m);
+      return m;
+    }
+
+    // A w x h x d box (sizes in 1/16 block). tiles: 6 tile indexes, faces +x -x +y -y +z -z.
+    boxMesh(key, w, h, d, tiles) {
+      let m = this.boxes.get(key);
+      if (m) return m;
+      const v = new Uint32Array(6 * 4 * 2);
+      let n = 0;
+      CC.FACES.forEach((f, fi) => f.c.forEach((c, k) => {
+        v[n++] = CC.packA(c[0] * w, c[1] * h, c[2] * d, f.shade);
+        v[n++] = CC.packB(k === 1 || k === 2 ? 16 : 0, k < 2 ? 16 : 0, tiles[fi], 60, 60, 3);
+      }));
+      m = this.makeMesh(v, n);
+      this.boxes.set(key, m);
       return m;
     }
 
@@ -285,7 +304,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
     // cam: {x,y,z,yaw,pitch,fov}   env: colours, fog and time (built in game.js)
     // target: {x,y,z} of the highlighted block or null   crack: -1 or stage 0-4
     // hand: null or {id, swing 0-1, bob, light 0-1} for the block held in view
-    render(world, cam, env, target, crack, hand) {
+    // scene: list of { mesh, model (camera-relative matrix), light [sky, lamp] 0-1, hurt 0-1 } for mobs and items
+    render(world, cam, env, target, crack, hand, scene) {
       const gl = this.gl, M = CC.mat4;
       this.resize();
       const w = this.canvas.width, h = this.canvas.height;
@@ -338,6 +358,9 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       gl.enable(gl.CULL_FACE);
       gl.useProgram(T.p);
       gl.uniformMatrix4fv(T.u.uMVP, false, mvp32);
+      gl.uniformMatrix4fv(T.u.uModel, false, this.IDENT);
+      gl.uniform1f(T.u.uHurt, 0);
+      gl.uniform1f(T.u.uFlash, 0);
       gl.uniform1i(T.u.uTex, 0);
       gl.uniform1f(T.u.uTime, env.seconds % 3600);
       gl.uniform1f(T.u.uWaterLayer, CC.TILE.water);
@@ -357,6 +380,23 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.uniform3f(T.u.uOrigin, c.ox, -cam.y, c.oz);
         gl.bindVertexArray(c.mesh.solid.vao);
         gl.drawElements(gl.TRIANGLES, c.mesh.solid.count, gl.UNSIGNED_INT, 0);
+      }
+
+      // --- mobs and dropped items ---
+      if (scene && scene.length) {
+        gl.uniform3f(T.u.uOrigin, 0, 0, 0);
+        for (const e of scene) {
+          gl.uniformMatrix4fv(T.u.uModel, false, e.model);
+          gl.uniform2f(T.u.uLightScale, e.light[0], e.light[1]);
+          gl.uniform1f(T.u.uHurt, e.hurt || 0);
+          gl.uniform1f(T.u.uFlash, e.flash || 0);
+          gl.bindVertexArray(e.mesh.vao);
+          gl.drawElements(gl.TRIANGLES, e.mesh.count, gl.UNSIGNED_INT, 0);
+        }
+        gl.uniformMatrix4fv(T.u.uModel, false, this.IDENT);
+        gl.uniform2f(T.u.uLightScale, 1, 1);
+        gl.uniform1f(T.u.uHurt, 0);
+        gl.uniform1f(T.u.uFlash, 0);
       }
 
       // --- clouds ---
@@ -412,20 +452,40 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.disable(gl.BLEND);
         gl.enable(gl.CULL_FACE);
-        const s = hand.swing, plant = CC.SHAPE[hand.id] === 1;
+        const s = Math.sin(hand.swing * Math.PI), id = hand.id;
+        const flat = id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3;
+        const eat = hand.eat ? Math.min(1, hand.eat * 4) : 0, chew = hand.eat ? Math.abs(Math.sin(hand.eat * 30)) * 0.04 : 0;
         let m = M.perspective(1.05, w / h, 0.05, 10);
-        m = M.mul(m, M.translate(0.62, -0.58 + hand.bob - Math.sin(s * Math.PI) * 0.12, -1.25 - Math.sin(s * Math.PI) * 0.25));
-        m = M.mul(m, M.rotY(plant ? 0.25 : 0.72));
-        m = M.mul(m, M.rotX(-0.12 - Math.sin(s * Math.PI) * 0.7));
-        m = M.mul(m, M.scale(0.42));
-        m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
+        m = M.mul(m, M.translate(0.62 - eat * 0.5, -0.58 + hand.bob - s * 0.12 + eat * 0.25 - chew, -1.25 - s * 0.25 + eat * 0.2));
+        let mesh;
+        if (!id) {                                   // empty hand: the player's arm
+          m = M.mul(M.perspective(1.05, w / h, 0.05, 10), M.translate(0.62, -0.64 + hand.bob - s * 0.1, -0.8 - s * 0.25));
+          m = M.mul(m, M.rotY(0.3 + s * 0.35));
+          m = M.mul(m, M.rotX(-1.2 + s * 0.45));
+          m = M.mul(m, M.translate(-0.125, 0, -0.125));
+          const t = CC.TILE.skin;
+          mesh = this.boxMesh('arm', 4, 12, 4, [t, t, t, t, t, t]);
+        } else if (flat) {
+          const tool = id >= 256 && CC.ITEMS[id].tool, draw = hand.draw || 0;
+          if (draw) m = M.mul(m, M.translate(-0.45 * Math.min(1, draw * 3), 0.12, 0.25 * draw + Math.sin(draw * 40) * 0.004 * draw));
+          m = M.mul(m, M.rotY(-1.2 - eat * 0.3 + (draw ? 0.9 : 0)));
+          m = M.mul(m, M.rotZ(tool ? -0.15 - s * 0.9 : 0.15 - s * 0.6));
+          m = M.mul(m, M.scale(tool ? 0.62 : 0.5));
+          m = M.mul(m, M.translate(-0.5, -0.25, -0.5));
+          mesh = this.handMesh(id);
+        } else {
+          m = M.mul(m, M.rotY(0.72));
+          m = M.mul(m, M.rotX(-0.12 - s * 0.7));
+          m = M.mul(m, M.scale(0.42));
+          m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
+          mesh = this.handMesh(id);
+        }
         gl.useProgram(T.p);
         gl.uniformMatrix4fv(T.u.uMVP, false, new Float32Array(m));
         gl.uniform3f(T.u.uOrigin, 0, 0, 0);
         gl.uniform3fv(T.u.uSkyColor, env.skyColor);
         gl.uniform2f(T.u.uLightScale, hand.light, 1);
         gl.uniform1f(T.u.uAlphaTest, 0.35);
-        const mesh = this.handMesh(hand.id);
         gl.bindVertexArray(mesh.vao);
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
       }

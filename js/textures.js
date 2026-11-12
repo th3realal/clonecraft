@@ -308,6 +308,520 @@
     });
   }
 
+  // --------------------------------------------------- workstation blocks ---
+  function rect(d, x0, y0, x1, y1, c, r) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(d, x, y, r ? mul(c, 0.92 + r() * 0.16) : c);
+  }
+  function frame(d, w, c, r) {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const e = Math.min(x, y, 31 - x, 31 - y);
+      if (e < w) px(d, x, y, mul(c, (e === 0 ? 0.75 : 1) * (0.94 + r() * 0.12)));
+    }
+  }
+  function boards(d, r, base) {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const row = y >> 3, oy = y & 7, joint = (x + row * 11) & 31;
+      const f = oy === 7 || joint === 0 ? 0.64 : oy === 0 || joint === 1 ? 1.1 : 1;
+      px(d, x, y, mul(base, f * (0.95 + r() * 0.1)));
+    }
+    streaks(d, r, 30, 4, 10, false, 0.9);
+  }
+  function smooth(d, r, base) { surface(d, r, base, 0.08, 0.06); frame(d, 2, mul(base, 0.72), r); }
+  tile('table_top', (d, r) => {
+    boards(d, r, [184, 146, 92]);
+    for (const k of [10, 21]) for (let t = 3; t < 29; t++) { tint(d, k, t, 0.7); tint(d, t, k, 0.7); }
+    frame(d, 3, [98, 68, 40], r);
+  });
+  function tableSide(d, r) {
+    boards(d, r, [156, 116, 70]);
+    rect(d, 0, 0, 31, 4, [96, 66, 38], r);
+    rect(d, 2, 5, 5, 31, [110, 76, 44], r); rect(d, 26, 5, 29, 31, [110, 76, 44], r);
+    for (let y = 18; y < S; y++) for (let x = 6; x < 26; x++) tint(d, x, y, 0.72);
+  }
+  tile('table_side', tableSide);
+  tile('table_front', (d, r) => {
+    tableSide(d, r);
+    rect(d, 8, 9, 17, 12, [176, 178, 184], r);                            // saw blade
+    for (let x = 8; x <= 17; x += 2) px(d, x, 13, [120, 122, 128]);
+    rect(d, 6, 8, 7, 13, [112, 80, 42]);                                  // saw handle
+    rect(d, 21, 9, 22, 17, [112, 80, 42]);                                // hammer
+    rect(d, 19, 7, 25, 9, [150, 152, 158], r);
+  });
+  tile('furnace_side', (d, r) => { smooth(d, r, [122, 122, 126]); for (let x = 2; x < 30; x++) tint(d, x, 15, 0.72); });
+  tile('furnace_top', (d, r) => smooth(d, r, [132, 132, 136]));
+  function furnaceFront(d, r, lit) {
+    smooth(d, r, [122, 122, 126]);
+    rect(d, 8, 15, 23, 16, [158, 158, 162], r);                           // lintel
+    rect(d, 9, 17, 22, 27, [20, 20, 22]);
+    if (lit) {
+      for (let y = 17; y <= 27; y++) for (let x = 9; x <= 22; x++) {
+        const k = (y - 17) / 10 + (r() - 0.5) * 0.35;
+        if (k > 0.25) px(d, x, y, mix([250, 110, 20], [255, 236, 120], Math.min(1, (k - 0.25) * 1.6)));
+      }
+    }
+    for (const y of [20, 24]) for (let x = 9; x <= 22; x++) px(d, x, y, lit ? [70, 40, 20] : [64, 64, 68]);
+  }
+  tile('furnace_front', (d, r) => furnaceFront(d, r, false));
+  tile('furnace_front_lit', (d, r) => furnaceFront(d, r, true));
+  function chestBase(d, r) {
+    surface(d, r, [138, 94, 48], 0.1, 0.1);
+    streaks(d, r, 24, 4, 10, false, 0.86);
+    frame(d, 2, [74, 48, 24], r);
+  }
+  tile('chest_top', chestBase);
+  tile('chest_side', (d, r) => { chestBase(d, r); for (let x = 0; x < S; x++) { px(d, x, 11, [60, 38, 18]); tint(d, x, 12, 1.12); } });
+  tile('chest_front', (d, r) => {
+    chestBase(d, r);
+    for (let x = 0; x < S; x++) { px(d, x, 11, [60, 38, 18]); tint(d, x, 12, 1.12); }
+    rect(d, 13, 8, 18, 15, [40, 40, 44]); rect(d, 14, 9, 17, 14, [196, 198, 204], r);
+  });
+  tile('torch', d => {
+    for (let y = 16; y < S; y++) for (let x = 14; x < 18; x++) px(d, x, y, mul([118, 84, 44], x === 14 ? 1.15 : x === 17 ? 0.75 : 1));
+    const flame = [[255, 250, 205], [255, 222, 96], [250, 160, 40], [214, 96, 22]];
+    for (let y = 12; y < 16; y++) for (let x = 14; x < 18; x++) px(d, x, y, flame[y - 12]);
+  });
+
+  // ---------------------------------------------------------- item sprites ---
+  // Items are flat sprites with see-through backgrounds. finish() adds a dark
+  // outline and a light top-left edge, the classic chunky "item" look.
+  function stamp(d, x, y, w, c) {
+    const s = Math.max(1, Math.round(w)), x0 = Math.round(x - s / 2), y0 = Math.round(y - s / 2);
+    for (let oy = 0; oy < s; oy++) for (let ox = 0; ox < s; ox++) {
+      if (x0 + ox >= 0 && x0 + ox < S && y0 + oy >= 0 && y0 + oy < S) px(d, x0 + ox, y0 + oy, c);
+    }
+  }
+  function line(d, x0, y0, x1, y1, w, c) {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2) + 1;
+    for (let i = 0; i <= n; i++) stamp(d, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, w, c);
+  }
+  function poly(d, pts, c, r) {
+    for (let y = 0; y < S; y++) {
+      const cy = y + 0.5, xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+        if ((ay <= cy) !== (by <= cy)) xs.push(ax + (cy - ay) / (by - ay) * (bx - ax));
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        for (let x = Math.ceil(xs[k] - 0.5); x <= Math.floor(xs[k + 1] - 0.5); x++) {
+          if (x >= 0 && x < S) px(d, x, y, r ? mul(c, 0.93 + r() * 0.14) : c);
+        }
+      }
+    }
+  }
+  function blob(d, cx, cy, rx, ry, c, r, wobble) {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const a = Math.atan2(y + 0.5 - cy, x + 0.5 - cx);
+      const k = 1 + (wobble || 0) * Math.sin(a * 3 + 1) * 0.5 + (wobble || 0) * Math.sin(a * 5) * 0.3;
+      if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= k * k) px(d, x, y, mul(c, 0.92 + r() * 0.16));
+    }
+  }
+  function finish(d) {
+    const alpha = new Uint8Array(S * S);
+    for (let i = 0; i < S * S; i++) alpha[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+    const on = (x, y) => x >= 0 && y >= 0 && x < S && y < S && alpha[y * S + x];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (on(x, y)) {
+        if (!on(x - 1, y) || !on(x, y - 1)) tint(d, x, y, 1.22);
+        else if (!on(x + 1, y) || !on(x, y + 1)) tint(d, x, y, 0.72);
+        continue;
+      }
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (on(nx, ny)) { px(d, x, y, mul(get(d, nx, ny), 0.32)); break; }
+      }
+    }
+  }
+  const HANDLE = [116, 82, 44];
+  const MATERIAL = { wood: [170, 128, 72], stone: [138, 138, 142], iron: [222, 224, 230], gold: [248, 208, 70], crystal: [98, 226, 238] };
+  CC.TOOL_MATERIALS = Object.keys(MATERIAL);
+  for (const mat of CC.TOOL_MATERIALS) {
+    const c = MATERIAL[mat];
+    tile(mat + '_pickaxe', d => {
+      line(d, 7, 26, 20, 13, 2.6, HANDLE);
+      for (let t = -1; t <= 1.0001; t += 0.02) {
+        const x = 20 + t * 7.8 - t * t * 2.8, y = 12 + t * 7.8 + t * t * 2.8;
+        stamp(d, x, y, 3.4 - Math.abs(t) * 1.6, mul(c, 1 - t * 0.12));
+      }
+      finish(d);
+    });
+    tile(mat + '_axe', d => {
+      line(d, 7, 27, 21, 13, 2.6, HANDLE);
+      poly(d, [[15, 11], [14, 4], [19, 2], [26, 6], [24, 12], [19, 15]], c);
+      line(d, 15, 4, 19, 2, 1, mul(c, 1.2));
+      finish(d);
+    });
+    tile(mat + '_shovel', d => {
+      line(d, 6, 27, 18, 15, 2.6, HANDLE);
+      poly(d, [[17, 13], [20, 7], [25, 5], [27, 7], [25, 12], [19, 15]], c);
+      finish(d);
+    });
+    tile(mat + '_sword', d => {
+      line(d, 5, 27, 9, 23, 2.6, HANDLE);
+      line(d, 6, 19, 13, 26, 2.6, mul(c, 0.78));
+      line(d, 11, 21, 25, 7, 3, c);
+      line(d, 12, 19, 24, 7, 1, mul(c, 1.25));
+      stamp(d, 26, 6, 1.5, c);
+      stamp(d, 4, 28, 2, mul(c, 0.8));
+      finish(d);
+    });
+  }
+  tile('stick', d => { line(d, 8, 25, 24, 9, 2.4, HANDLE); finish(d); });
+  tile('coal', (d, r) => { blob(d, 16, 17, 9, 8, [42, 42, 46], r, 0.25); speckle(d, r, 30, 1.6); finish(d); });
+  function ingot(c) {
+    return d => {
+      poly(d, [[5, 17], [16, 11], [28, 16], [17, 22]], mul(c, 1.12));
+      poly(d, [[5, 17], [17, 22], [17, 27], [5, 22]], mul(c, 0.86));
+      poly(d, [[17, 22], [28, 16], [28, 21], [17, 27]], mul(c, 0.7));
+      finish(d);
+    };
+  }
+  tile('iron_ingot', ingot(MATERIAL.iron));
+  tile('gold_ingot', ingot(MATERIAL.gold));
+  tile('crystal', d => {
+    poly(d, [[16, 4], [26, 12], [16, 28], [6, 12]], MATERIAL.crystal);
+    poly(d, [[16, 4], [26, 12], [16, 13], [6, 12]], mul(MATERIAL.crystal, 1.2));
+    poly(d, [[16, 13], [26, 12], [16, 28]], mul(MATERIAL.crystal, 0.75));
+    finish(d);
+  });
+  tile('apple', (d, r) => {
+    blob(d, 16, 19, 9, 8.5, [206, 34, 32], r);
+    stamp(d, 12, 15, 2.5, [250, 140, 130]);
+    line(d, 16, 11, 17, 6, 1.5, HANDLE);
+    poly(d, [[18, 8], [23, 5], [25, 7], [20, 10]], [70, 150, 50]);
+    finish(d);
+  });
+  function slab(c, fat) {
+    return (d, r) => {
+      poly(d, [[5, 12], [12, 7], [25, 8], [28, 15], [24, 24], [10, 25], [4, 19]], c, r);
+      for (let i = 0; i < 4; i++) line(d, 8 + i * 4, 11 + i, 12 + i * 4, 20 - i, 1, fat);
+      line(d, 5, 12, 12, 7, 1.5, fat); line(d, 12, 7, 25, 8, 1.5, fat);
+      finish(d);
+    };
+  }
+  function leg(c, bone) {
+    return (d, r) => {
+      line(d, 13, 19, 6, 26, 3, bone);
+      stamp(d, 5, 25, 3, bone); stamp(d, 7, 28, 3, bone);
+      blob(d, 19, 13, 9, 8, c, r, 0.12);
+      finish(d);
+    };
+  }
+  const BONE = [236, 230, 214];
+  tile('raw_pork', slab([238, 150, 148], [252, 222, 216]));
+  tile('cooked_pork', slab([194, 118, 66], [232, 184, 122]));
+  tile('raw_beef', slab([188, 42, 40], [236, 196, 192]));
+  tile('steak', slab([118, 70, 40], [168, 116, 72]));
+  tile('raw_chicken', leg([240, 192, 172], BONE));
+  tile('cooked_chicken', leg([204, 140, 70], BONE));
+  tile('raw_mutton', leg([200, 66, 64], BONE));
+  tile('cooked_mutton', leg([146, 86, 48], BONE));
+  tile('spoiled_meat', (d, r) => {
+    poly(d, [[6, 13], [13, 7], [24, 9], [27, 17], [21, 25], [9, 24]], [122, 112, 62], r);
+    speckle(d, r, 40, 0.6);
+    finish(d);
+  });
+  tile('leather', (d, r) => {
+    poly(d, [[6, 8], [12, 5], [20, 6], [26, 9], [25, 18], [27, 25], [18, 27], [10, 26], [5, 20]], [152, 94, 52], r);
+    for (let t = 0; t < 1; t += 0.12) px(d, Math.round(8 + t * 16), Math.round(9 + t * 2), [200, 150, 100]);
+    finish(d);
+  });
+  tile('feather', d => {
+    for (let t = 0; t <= 1; t += 0.04) {
+      const x = 8 + t * 16, y = 26 - t * 20, w = Math.sin(t * Math.PI) * 5;
+      line(d, x, y, x - w, y - w * 0.6, 1, [240, 240, 236]);
+      line(d, x, y, x + w * 0.6, y + w, 1, [222, 222, 218]);
+    }
+    line(d, 7, 27, 24, 6, 1, [160, 160, 150]);
+    finish(d);
+  });
+  tile('string', d => {
+    for (let t = 0; t <= 1; t += 0.01) stamp(d, 5 + t * 22, 16 + Math.sin(t * 12) * 5 * (1 - t * 0.5), 1.4, [236, 236, 232]);
+    finish(d);
+  });
+
+  // ------------------------------------------------------------ mob skins ---
+  function eyes(d, y, h, xs, w, white, pupil) {
+    for (const x of xs) { rect(d, x, y, x + w - 1, y + h - 1, white); if (pupil) rect(d, x + (x < 16 ? w - 2 : 0), y, x + (x < 16 ? w - 1 : 1), y + h - 1, pupil); }
+  }
+  const PIG = [234, 156, 150], COW = [94, 64, 46], SHEEP = [216, 196, 172], SHAMB = [120, 110, 94], SPIDER = [56, 44, 54];
+  tile('pig_skin', (d, r) => surface(d, r, PIG, 0.1, 0.06));
+  tile('pig_face', (d, r) => { surface(d, r, PIG, 0.1, 0.06); eyes(d, 10, 4, [3, 23], 6, [250, 250, 250], [24, 20, 20]); });
+  tile('pig_snout', (d, r) => { surface(d, r, [216, 126, 124], 0.08, 0.05); rect(d, 7, 10, 11, 21, [120, 60, 60]); rect(d, 20, 10, 24, 21, [120, 60, 60]); });
+  function hide(d, r) {
+    surface(d, r, COW, 0.12, 0.08);
+    const spots = blotch(r, 4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (spots(x, y) > 0.62) px(d, x, y, mul([232, 226, 216], 0.94 + r() * 0.1));
+  }
+  tile('cow_hide', hide);
+  tile('cow_face', (d, r) => {
+    surface(d, r, COW, 0.12, 0.08);
+    rect(d, 13, 0, 18, 18, [232, 226, 216], r);
+    eyes(d, 9, 4, [3, 24], 5, [20, 16, 14]);
+    rect(d, 6, 20, 25, 31, [204, 168, 150], r);
+    rect(d, 10, 24, 12, 27, [90, 50, 40]); rect(d, 19, 24, 21, 27, [90, 50, 40]);
+  });
+  tile('bone', (d, r) => surface(d, r, BONE, 0.06, 0.06));
+  tile('wool', (d, r) => {
+    surface(d, r, [236, 234, 228], 0.08, 0.05);
+    for (let i = 0; i < 26; i++) {
+      const x = r() * S, y = r() * S;
+      for (let a = 0; a < 3.2; a += 0.5) tint(d, Math.round(x + Math.cos(a) * 2), Math.round(y + Math.sin(a) * 2), 0.86);
+    }
+  });
+  tile('sheep_skin', (d, r) => surface(d, r, SHEEP, 0.08, 0.05));
+  tile('sheep_face', (d, r) => {
+    surface(d, r, SHEEP, 0.08, 0.05);
+    eyes(d, 11, 4, [3, 23], 6, [250, 250, 250], [24, 20, 20]);
+    rect(d, 12, 21, 19, 24, [214, 146, 140]);
+  });
+  tile('chicken_feather', (d, r) => { surface(d, r, [244, 244, 240], 0.06, 0.05); streaks(d, r, 30, 3, 6, false, 0.92); });
+  tile('chicken_face', (d, r) => { surface(d, r, [244, 244, 240], 0.06, 0.05); rect(d, 2, 8, 6, 12, [20, 20, 20]); rect(d, 25, 8, 29, 12, [20, 20, 20]); });
+  tile('beak', (d, r) => surface(d, r, [236, 162, 42], 0.08, 0.06));
+  tile('wattle', (d, r) => surface(d, r, [204, 40, 40], 0.08, 0.06));
+  function bark2(d, r) {
+    surface(d, r, SHAMB, 0.16, 0.1);
+    const moss = blotch(r, 5);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (moss(x, y) + r() * 0.2 > 0.78) px(d, x, y, mul([82, 116, 60], 0.85 + r() * 0.3));
+  }
+  tile('shamb_skin', bark2);
+  tile('shamb_face', (d, r) => {
+    bark2(d, r);
+    rect(d, 4, 9, 27, 10, mul(SHAMB, 0.5));
+    for (const x0 of [5, 20]) { rect(d, x0, 11, x0 + 6, 14, [255, 176, 48]); rect(d, x0 + 2, 12, x0 + 4, 13, [255, 240, 170]); }
+    rect(d, 9, 21, 22, 24, [38, 28, 26]);
+    for (let x = 10; x < 22; x += 3) px(d, x, 21, [196, 190, 160]);
+  });
+  tile('shamb_shirt', (d, r) => {
+    surface(d, r, [58, 86, 92], 0.14, 0.1);
+    rect(d, 6, 8, 12, 14, [80, 72, 56], r);
+    for (let x = 0; x < S; x++) if (r() < 0.5) rect(d, x, 28 + ((r() * 3) | 0), x, 31, [40, 58, 62]);
+  });
+  tile('shamb_pants', (d, r) => { surface(d, r, [72, 58, 46], 0.12, 0.1); for (let y = 2; y < S; y += 4) px(d, 15, y, [120, 104, 80]); });
+  tile('spider_body', (d, r) => { surface(d, r, SPIDER, 0.16, 0.14); speckle(d, r, 60, 1.5); speckle(d, r, 40, 0.6); });
+  tile('spider_face', (d, r) => {
+    surface(d, r, SPIDER, 0.16, 0.14);
+    for (const [x, y, s] of [[7, 13, 4], [21, 13, 4], [4, 9, 2], [10, 8, 2], [20, 8, 2], [26, 9, 2], [12, 19, 2], [18, 19, 2]]) {
+      rect(d, x, y, x + s - 1, y + s - 1, [255, 156, 36]);
+      px(d, x, y, [255, 236, 160]);
+    }
+  });
+  tile('spider_leg', (d, r) => { surface(d, r, mul(SPIDER, 0.8), 0.1, 0.1); for (let x = 7; x < S; x += 8) rect(d, x, 0, x, 31, mul(SPIDER, 1.5)); });
+  tile('skin', (d, r) => surface(d, r, [214, 168, 130], 0.06, 0.04));
+
+
+  // --------------------------------------------------- farming and village ---
+  tile('farmland', (d, r) => {
+    surface(d, r, [92, 60, 38], 0.12, 0.1);
+    for (let y = 1; y < S; y += 4) for (let x = 0; x < S; x++) { tint(d, x, y, 0.62); tint(d, x, y + 1, 1.12); }
+  });
+  tile('path_top', (d, r) => { surface(d, r, [148, 120, 74], 0.12, 0.1); speckle(d, r, 30, 0.8); speckle(d, r, 20, 1.15); });
+  tile('path_side', (d, r) => {
+    dirt(d, r);
+    for (let x = 0; x < S; x++) { const k = 3 + ((r() * 2) | 0); for (let y = 0; y < k; y++) px(d, x, y, mul([148, 120, 74], 0.9 + r() * 0.2)); }
+  });
+  tile('hay_top', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const a = Math.atan2(y - 15.5, x - 15.5), q = Math.hypot(x - 15.5, y - 15.5);
+      px(d, x, y, mul([214, 178, 70], 0.8 + 0.25 * Math.abs(Math.sin(a * 9 + q * 0.4)) + r() * 0.08));
+    }
+    frame(d, 1, [150, 120, 40], r);
+  });
+  tile('hay_side', (d, r) => {
+    for (let x = 0; x < S; x++) { const k = 0.82 + r() * 0.3; for (let y = 0; y < S; y++) px(d, x, y, mul([214, 178, 70], k * (0.94 + r() * 0.12))); }
+    for (const y0 of [5, 24]) for (let y = y0; y < y0 + 3; y++) for (let x = 0; x < S; x++) px(d, x, y, mul([140, 40, 30], y === y0 ? 1.15 : 0.9));
+  });
+  tile('ore_amber', (d, r) => { stone(d, r); gems(d, r, 4, [255, 156, 34]); });
+  for (let s = 0; s < 8; s++) {
+    tile('wheat' + s, (d, r) => {
+      const h = 5 + s * 3.4, c = mix([74, 156, 52], [214, 184, 74], Math.max(0, (s - 3) / 4));
+      for (let i = 0; i < 7; i++) {
+        const bx = 3 + i * 4.3 + r() * 2, lean = (r() - 0.5) * 3;
+        for (let t = 0; t < h; t++) px(d, Math.round(bx + lean * t / h), 31 - t, mul(c, 0.8 + r() * 0.3));
+        if (s >= 4) for (let k = 0; k < 2 + s - 4; k++) { const x = Math.round(bx + lean), y = 31 - Math.round(h) + k; px(d, x - 1, y, mul(c, 1.1)); px(d, x + 1, y, mul(c, 0.9)); }
+      }
+    });
+  }
+  for (let s = 0; s < 4; s++) {
+    tile('carrot' + s, (d, r) => {
+      const h = 4 + s * 4;
+      for (let i = 0; i < 5; i++) {
+        const bx = 4 + i * 6 + r() * 2;
+        for (let t = 0; t < h; t++) { px(d, Math.round(bx + Math.sin(t * 0.6 + i) * 1.2), 31 - t, mul([60, 150, 50], 0.8 + r() * 0.35)); }
+        px(d, Math.round(bx) - 1, 31 - h, [80, 176, 60]); px(d, Math.round(bx) + 1, 31 - h, [80, 176, 60]);
+        if (s === 3) { px(d, Math.round(bx), 31, [236, 120, 30]); px(d, Math.round(bx), 30, [220, 104, 24]); }
+      }
+    });
+  }
+
+  // ------------------------------------------------------- more item sprites ---
+  tile('bow', d => {
+    for (let t = -1; t <= 1.0001; t += 0.02) stamp(d, 8 + (1 - t * t) * 10, 16 + t * 13, 2.4, mul(HANDLE, 1 + t * 0.15));
+    line(d, 8, 3, 8, 29, 1, [230, 230, 220]);
+    stamp(d, 18, 16, 2.6, [70, 50, 30]);
+    finish(d);
+  });
+  tile('arrow', d => {
+    line(d, 7, 25, 23, 9, 1.4, [190, 160, 110]);
+    poly(d, [[22, 6], [27, 5], [26, 10], [21, 11]], [120, 120, 126]);
+    line(d, 4, 24, 8, 26, 1.4, [240, 240, 236]); line(d, 6, 28, 8, 24, 1.4, [220, 220, 216]);
+    finish(d);
+  });
+  tile('bone', d => {
+    line(d, 9, 23, 23, 9, 2.6, BONE);
+    for (const [x, y] of [[7, 22], [10, 25], [22, 7], [25, 10]]) stamp(d, x, y, 3.2, BONE);
+    finish(d);
+  });
+  tile('flint', (d, r) => { poly(d, [[10, 8], [19, 5], [25, 13], [22, 25], [12, 26], [7, 17]], [64, 64, 70], r); poly(d, [[10, 8], [19, 5], [17, 13], [9, 15]], [96, 96, 104]); finish(d); });
+  tile('blast_powder', (d, r) => {
+    blob(d, 16, 21, 11, 6, [74, 74, 78], r, 0.15); blob(d, 15, 16, 6, 5, [84, 84, 88], r, 0.2);
+    speckle(d, r, 40, 1.5); speckle(d, r, 30, 0.6);
+    finish(d);
+  });
+  tile('amber', d => {
+    poly(d, [[16, 4], [25, 10], [25, 21], [16, 28], [7, 21], [7, 10]], [240, 146, 30]);
+    poly(d, [[16, 4], [25, 10], [16, 14], [7, 10]], [255, 196, 90]);
+    poly(d, [[16, 14], [25, 21], [16, 28]], [196, 100, 18]);
+    stamp(d, 12, 11, 2, [255, 236, 190]);
+    finish(d);
+  });
+  tile('seeds', (d, r) => {
+    for (let i = 0; i < 7; i++) { const x = 7 + r() * 18, y = 9 + r() * 16; stamp(d, x, y, 2.6, mix([90, 140, 50], [180, 160, 90], r())); }
+    finish(d);
+  });
+  tile('wheat_item', (d, r) => {
+    for (let i = 0; i < 5; i++) {
+      const x0 = 12 + i * 2;
+      line(d, x0, 28, x0 + 4 - i, 8, 1, mul([214, 184, 74], 0.85 + r() * 0.2));
+      for (let k = 0; k < 4; k++) stamp(d, x0 + 4 - i + (k % 2 ? 1 : -1), 8 + k * 2, 1.6, [232, 200, 90]);
+    }
+    line(d, 10, 22, 22, 22, 1.4, [150, 90, 40]);
+    finish(d);
+  });
+  tile('bread', (d, r) => {
+    blob(d, 16, 18, 13, 7, [196, 136, 66], r, 0.05);
+    for (let k = 0; k < 3; k++) line(d, 9 + k * 6, 15, 12 + k * 6, 20, 1, [236, 196, 120]);
+    finish(d);
+  });
+  tile('carrot', d => {
+    poly(d, [[17, 9], [23, 13], [9, 28]], [236, 120, 30]);
+    for (let k = 0; k < 3; k++) line(d, 15 + k * 3, 14 + k * 3, 17 + k * 3, 16 + k * 3, 1, [196, 90, 20]);
+    line(d, 20, 10, 22, 4, 1.5, [70, 160, 50]); line(d, 20, 10, 27, 7, 1.5, [60, 140, 44]); line(d, 20, 10, 25, 3, 1.5, [80, 176, 60]);
+    finish(d);
+  });
+  tile('raw_rabbit', leg([228, 150, 140], BONE));
+  tile('cooked_rabbit', leg([180, 110, 56], BONE));
+  tile('rabbit_hide', (d, r) => { poly(d, [[9, 9], [22, 8], [25, 18], [20, 25], [10, 24], [7, 16]], [176, 132, 90], r); finish(d); });
+  tile('shears', d => {
+    line(d, 9, 9, 22, 22, 2.2, [210, 212, 218]); line(d, 22, 9, 9, 22, 2.2, [190, 192, 198]);
+    stamp(d, 7, 25, 4, [60, 60, 66]); stamp(d, 24, 25, 4, [60, 60, 66]);
+    finish(d);
+  });
+  for (const mat of CC.TOOL_MATERIALS) {
+    tile(mat + '_hoe', d => {
+      line(d, 7, 27, 21, 13, 2.6, HANDLE);
+      poly(d, [[17, 9], [21, 5], [27, 7], [24, 10], [21, 13]], MATERIAL[mat]);
+      finish(d);
+    });
+  }
+
+  // --------------------------------------------------------- new mob skins ---
+  const BONEC = [222, 216, 196], WOLF = [196, 192, 184], RABBIT = [150, 112, 76], SETTLER = [196, 146, 108], STONEC = [116, 120, 112];
+  tile('bone_body', (d, r) => {
+    surface(d, r, mul(BONEC, 0.45), 0.1, 0.1);
+    for (let y = 2; y < S; y += 5) rect(d, 4, y, 27, y + 2, BONEC, r);
+    rect(d, 14, 0, 17, 31, BONEC, r);
+  });
+  tile('skull_face', (d, r) => {
+    surface(d, r, BONEC, 0.08, 0.06);
+    rect(d, 5, 10, 11, 16, [34, 30, 28]); rect(d, 20, 10, 26, 16, [34, 30, 28]);
+    rect(d, 7, 12, 8, 13, [140, 220, 255]); rect(d, 23, 12, 24, 13, [140, 220, 255]);
+    rect(d, 14, 18, 17, 20, [60, 54, 50]);
+    for (let x = 9; x <= 22; x += 2) rect(d, x, 24, x, 26, [50, 46, 42]);
+  });
+  tile('bone_skull', (d, r) => surface(d, r, BONEC, 0.08, 0.06));
+  tile('hood', (d, r) => { surface(d, r, [58, 66, 60], 0.14, 0.12); streaks(d, r, 20, 4, 10, true, 0.8); });
+  tile('puff_cap', (d, r) => {
+    surface(d, r, [176, 84, 46], 0.14, 0.08);
+    for (let i = 0; i < 6; i++) disc(d, 3 + r() * 26, 3 + r() * 26, 2 + r() * 2.5, [240, 226, 196], r);
+  });
+  tile('puff_stalk', (d, r) => { surface(d, r, [226, 214, 186], 0.08, 0.06); streaks(d, r, 18, 5, 12, true, 0.9); });
+  tile('puff_face', (d, r) => {
+    surface(d, r, [226, 214, 186], 0.08, 0.06);
+    rect(d, 6, 8, 11, 14, [40, 26, 22]); rect(d, 20, 8, 25, 14, [40, 26, 22]);
+    rect(d, 13, 18, 18, 25, [40, 26, 22]); rect(d, 14, 19, 17, 24, [90, 30, 30]);
+  });
+  tile('wolf_fur', (d, r) => { surface(d, r, WOLF, 0.12, 0.08); streaks(d, r, 30, 3, 7, false, 0.85); });
+  tile('wolf_face', (d, r) => {
+    surface(d, r, WOLF, 0.1, 0.08);
+    rect(d, 4, 9, 9, 12, [30, 30, 32]); rect(d, 22, 9, 27, 12, [30, 30, 32]);
+    rect(d, 5, 9, 6, 10, [230, 230, 230]); rect(d, 25, 9, 26, 10, [230, 230, 230]);
+  });
+  tile('wolf_snout', (d, r) => { surface(d, r, mul(WOLF, 1.05), 0.08, 0.06); rect(d, 11, 4, 20, 10, [30, 28, 28]); });
+  tile('collar', (d, r) => surface(d, r, [196, 40, 40], 0.08, 0.06));
+  tile('rabbit_fur', (d, r) => { surface(d, r, RABBIT, 0.14, 0.1); speckle(d, r, 40, 1.2); });
+  tile('rabbit_face', (d, r) => {
+    surface(d, r, RABBIT, 0.12, 0.1);
+    rect(d, 3, 9, 7, 13, [20, 16, 14]); rect(d, 24, 9, 28, 13, [20, 16, 14]);
+    rect(d, 14, 17, 17, 19, [220, 140, 140]); rect(d, 13, 22, 18, 26, [236, 230, 220]);
+  });
+  tile('settler_skin', (d, r) => surface(d, r, SETTLER, 0.06, 0.04));
+  tile('settler_face', (d, r) => {
+    surface(d, r, SETTLER, 0.06, 0.04);
+    rect(d, 5, 9, 12, 10, [80, 52, 36]); rect(d, 19, 9, 26, 10, [80, 52, 36]);
+    rect(d, 6, 12, 11, 15, [250, 250, 250]); rect(d, 20, 12, 25, 15, [250, 250, 250]);
+    rect(d, 9, 12, 11, 15, [60, 110, 70]); rect(d, 20, 12, 22, 15, [60, 110, 70]);
+    rect(d, 14, 16, 17, 20, mul(SETTLER, 0.82));
+    rect(d, 11, 24, 20, 25, [130, 70, 60]);
+  });
+  const ROBES = { farmer: [150, 112, 70], smith: [70, 70, 76], butcher: [226, 222, 214], mason: [92, 108, 136], fletcher: [70, 116, 64] };
+  for (const job in ROBES) {
+    tile('robe_' + job, (d, r) => {
+      surface(d, r, ROBES[job], 0.12, 0.08);
+      streaks(d, r, 18, 6, 14, true, 0.88);
+      if (job === 'smith') rect(d, 6, 4, 25, 31, [120, 80, 46], r);                 // leather apron
+      if (job === 'butcher') { rect(d, 6, 4, 25, 31, [250, 250, 248], r); for (let i = 0; i < 6; i++) disc(d, 8 + r() * 15, 10 + r() * 18, 1.2, [170, 40, 40]); }
+      rect(d, 0, 0, 31, 1, mul(ROBES[job], 0.7));
+    });
+  }
+  tile('straw', (d, r) => { surface(d, r, [222, 190, 96], 0.1, 0.12); streaks(d, r, 40, 4, 10, false, 0.82); });
+  tile('cap_leather', (d, r) => surface(d, r, [112, 74, 42], 0.12, 0.1));
+  tile('sentinel_body', (d, r) => {
+    cells(d, r, 12, STONEC, 0.35, 0.55);
+    const moss = blotch(r, 5);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (moss(x, y) + r() * 0.2 > 0.8) px(d, x, y, mul([70, 120, 56], 0.8 + r() * 0.4));
+  });
+  tile('sentinel_face', (d, r) => {
+    cells(d, r, 12, STONEC, 0.35, 0.55);
+    rect(d, 4, 11, 27, 12, [40, 40, 38]);
+    rect(d, 6, 13, 12, 16, [255, 170, 40]); rect(d, 19, 13, 25, 16, [255, 170, 40]);
+    rect(d, 8, 14, 10, 15, [255, 236, 170]); rect(d, 21, 14, 23, 15, [255, 236, 170]);
+  });
+  tile('sentinel_core', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, mix([255, 230, 150], [230, 120, 20], Math.min(1, Math.hypot(x - 15.5, y - 15.5) / 18)));
+  });
+  // Spawn eggs: an egg in the mob's two colours.
+  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap'];
+  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap'];
+  const EGG_COLORS = [[PIG, [200, 110, 110]], [COW, [232, 226, 216]], [[236, 234, 228], [200, 170, 150]], [[244, 244, 240], [210, 40, 40]],
+    [RABBIT, [236, 230, 220]], [WOLF, [120, 110, 100]], [SETTLER, [150, 112, 70]], [STONEC, [255, 170, 40]],
+    [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]]];
+  CC.EGG_TYPES.forEach((type, i) => tile('egg_' + type, (d, r) => {
+    const [a, b] = EGG_COLORS[i];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dy = (y - 17) / (y < 17 ? 12 : 10), dx = (x - 15.5) / 9;
+      if (dx * dx + dy * dy <= 1) px(d, x, y, mul(a, 0.9 + r() * 0.15 + (x < 13 && y < 14 ? 0.15 : 0)));
+    }
+    for (let i2 = 0; i2 < 7; i2++) disc(d, 9 + r() * 14, 9 + r() * 16, 1.4 + r() * 1.3, b);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {               // keep spots inside the egg
+      const dy = (y - 17) / (y < 17 ? 12 : 10), dx = (x - 15.5) / 9;
+      if (dx * dx + dy * dy > 1) px(d, x, y, [0, 0, 0], 0);
+    }
+    finish(d);
+  }));
+  tile('smoke', (d, r) => surface(d, r, [200, 200, 200], 0.2, 0.1));
+  tile('heart_p', (d, r) => surface(d, r, [236, 50, 60], 0.1, 0.05));
+  tile('spark', (d, r) => surface(d, r, [255, 240, 200], 0.05, 0.05));
+
   // ------------------------------------------------------------ painting ---
   function paint(t, i) {
     const d = new Uint8ClampedArray(S * S * 4);
@@ -359,17 +873,52 @@
     c.width = c.height = 96;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    if (CC.SHAPE[id] === 1) {
-      g.drawImage(CC.tileCanvas(CC.TEX_SIDE[id]), 8, 8, 80, 80);
+    if (id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3) {           // items, plants, torches: flat sprite
+      g.drawImage(CC.tileCanvas(id >= 256 ? CC.ITEMS[id].tile : CC.TEX_SIDE[id]), 4, 4, 88, 88);
     } else {
-      const k = 42 / S, h = 21 / S;
+      // Isometric cube: top, the -z face (a block's front) on the left, +x on the right.
+      const k = 42 / S, h = 21 / S, f = id * 6;
       g.setTransform(k, h, -k, h, 48, 6);
-      g.drawImage(CC.tileCanvas(CC.TEX_TOP[id]), 0, 0);
+      g.drawImage(CC.tileCanvas(CC.TEXF[f + 2]), 0, 0);
       g.setTransform(k, h, 0, k, 6, 27);
-      g.drawImage(shaded(CC.TEX_SIDE[id], 0.22), 0, 0);
+      g.drawImage(shaded(CC.TEXF[f + 5], 0.22), 0, 0);
       g.setTransform(k, -h, 0, k, 48, 48);
-      g.drawImage(shaded(CC.TEX_SIDE[id], 0.42), 0, 0);
+      g.drawImage(shaded(CC.TEXF[f + 0], 0.42), 0, 0);
     }
     return (iconCache[id] = c.toDataURL());
+  };
+
+
+  // ------------------------------------------------------------- HUD icons ---
+  // 9x9 pixel icons for health, hunger and air. kind: heart|food|air, fill: full|half|empty
+  // '#' outline, '@' main colour, '+' highlight, 'o' second colour (bone / bubble rim).
+  const HUD = {
+    heart: ['.##...##.', '#++#.#@@#', '#+@@#@@@#', '#@@@@@@@#', '.#@@@@@#.', '..#@@@#..', '...#@#...', '....#....'],
+    food: ['....####.', '...#+@@@#', '..#+@@@@#', '..#@@@@@#', '.#@@@@@#.', '#o#@@@#..', '#oo###...', '.##......'],
+    air: ['..###....', '.#ooo#...', '#o+oo#...', '#o+ooo#..', '#ooooo#..', '.#ooo#...', '..###....'],
+  };
+  const HUD_COLORS = {
+    heart: { '@': [220, 30, 36], '+': [255, 160, 160], empty: [44, 22, 22] },
+    food: { '@': [184, 96, 44], '+': [236, 160, 100], 'o': [236, 230, 214], empty: [52, 36, 26] },
+    air: { 'o': [96, 168, 240], '+': [236, 248, 255] },
+  };
+  const hudCache = {};
+  CC.hudIcon = function (kind, fill) {
+    const key = kind + fill;
+    if (hudCache[key]) return hudCache[key];
+    const c = document.createElement('canvas');
+    c.width = c.height = 9;
+    const g = c.getContext('2d'), pal = HUD_COLORS[kind];
+    HUD[kind].forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      let rgb;
+      if (ch === '#') rgb = [14, 10, 10];
+      else if (fill === 'empty' || (fill === 'half' && x > 4)) rgb = pal.empty;
+      else rgb = pal[ch];
+      if (!rgb) return;                                  // empty air bubbles just vanish
+      g.fillStyle = 'rgb(' + rgb.join(',') + ')';
+      g.fillRect(x, y, 1, 1);
+    }));
+    return (hudCache[key] = c.toDataURL());
   };
 })();

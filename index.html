@@ -12,22 +12,29 @@
   <div id="hud" class="hidden">
     <div id="underwater"></div>
     <div id="vignette"></div>
+    <div id="hurt"></div>
     <div id="crosshair"></div>
     <pre id="debug" class="hidden"></pre>
     <div id="fps" class="hidden"></div>
     <div id="toast"></div>
-    <div id="ach-pop"><img id="pop-icon" alt=""><div><small>Achievement unlocked</small><b id="pop-name"></b></div></div>
+    <div id="ach-pop"><img id="pop-icon" alt=""><div><small>Achievement unlocked!</small><b id="pop-name"></b></div></div>
     <div id="bottom">
       <div id="itemname"></div>
-      <div id="hearts"></div>
+      <div id="stats">
+        <div id="hearts" class="icons"></div>
+        <div class="right"><div id="air" class="icons"></div><div id="food" class="icons"></div></div>
+      </div>
       <div id="hotbar"></div>
     </div>
   </div>
 
   <!-- Title screen: the game renders a slowly turning world behind it -->
-  <div id="title" class="screen">
-    <canvas id="logo" aria-label="CloneCraft"></canvas>
-    <p class="tag">an open voxel sandbox</p>
+  <div id="title" class="screen title">
+    <div class="logo-wrap">
+      <canvas id="logo" aria-label="CloneCraft"></canvas>
+      <span id="splash"></span>
+    </div>
+    <p class="edition">Open Voxel Sandbox</p>
     <div class="menu">
       <button id="btn-continue" class="tall"><span>Continue World</span><small id="continue-info"></small></button>
       <button id="btn-new">Create New World</button>
@@ -36,7 +43,7 @@
         <button id="btn-controls">Controls...</button>
       </div>
     </div>
-    <div class="corner left">CloneCraft 0.3</div>
+    <div class="corner left">CloneCraft 0.5</div>
     <div class="corner right">Built by the AI Club</div>
   </div>
 
@@ -92,23 +99,17 @@
   </div>
 
   <div id="inventory" class="screen dim hidden">
-    <div class="panel">
-      <h3 id="inv-title">Blocks</h3>
-      <div id="inv-grid" class="grid"></div>
-      <h3>Hotbar</h3>
-      <div id="inv-hotbar" class="grid"></div>
-      <div id="craft-wrap">
-        <h3>Crafting</h3>
-        <div id="craft"></div>
-      </div>
-    </div>
+    <div id="inv-panel" class="inv"></div>
   </div>
+  <div id="cursor-item" class="hidden"></div>
+  <div id="tooltip" class="hidden"></div>
 
-  <div id="dead" class="screen dim red hidden">
-    <h2>You were hurt too badly!</h2>
+  <div id="dead" class="screen red hidden">
+    <h2 class="death">You died!</h2>
+    <p id="death-msg" class="help"></p>
     <div class="menu">
       <button id="btn-respawn">Respawn</button>
-      <button id="btn-quit2">Save and Quit to Title</button>
+      <button id="btn-quit2">Title Screen</button>
     </div>
   </div>
 
@@ -125,10 +126,14 @@
   <script src="js/core.js"></script>
   <script src="js/textures.js"></script>
   <script src="js/blocks.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/villages.js"></script>
   <script src="js/world.js"></script>
   <script src="js/mesher.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/inventory.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

@@ -101,14 +101,15 @@
 
       this.ores(chunk);
       this.plants(chunk);
+      CC.Villages.build(this, chunk);
     }
 
     ores(chunk) {
       const b = chunk.blocks;
       const r = CC.rng(CC.hashString(chunk.cx + ',' + chunk.cz) ^ this.seed);
-      const vein = (id, count, size, maxY) => {
+      const vein = (id, count, size, maxY, minY) => {
         for (let n = 0; n < count; n++) {
-          let x = r() * 16, y = 4 + r() * (maxY - 4), z = r() * 16;
+          let x = r() * 16, y = (minY || 4) + r() * (maxY - (minY || 4)), z = r() * 16;
           for (let k = 0; k < size; k++) {
             const xi = x | 0, yi = y | 0, zi = z | 0;
             if (xi >= 0 && xi < 16 && zi >= 0 && zi < 16 && yi > 0 && yi < H) {
@@ -123,6 +124,7 @@
       vein(B.IRON_ORE, 10, 7, 60);
       vein(B.GOLD_ORE, 3, 6, 30);
       vein(B.CRYSTAL_ORE, 2, 5, 16);
+      vein(B.AMBER_ORE, 3, 3, 120, 72);              // amber only shows up high in the mountains
     }
 
     plants(chunk) {
@@ -136,6 +138,7 @@
         for (let lx = -2; lx < 18; lx++) {
           const h = this.hs[(lz + 2) * 20 + lx + 2], biome = this.bs[(lz + 2) * 20 + lx + 2];
           if (h <= SEA + 1 || h > 86) continue;
+          if (CC.Villages.inside(this, ox + lx, oz + lz)) continue;   // villages keep their ground clear
           const wx = ox + lx, wz = oz + lz;
           const r = CC.hash2(wx, wz, seed + 5);
           const density = biome === BIOME.FOREST ? 0.034 : biome === BIOME.SNOW ? 0.012 : biome === BIOME.DESERT ? 0.004 : 0.003;
@@ -186,6 +189,7 @@
       this.gen = new CC.Generator(seed);
       this.chunks = new Map();
       this.edits = edits || new Map();
+      this.crops = new Set();  // "x,y,z" of every crop block in loaded chunks (they grow over time)
       this.urgent = [];        // chunks to re-mesh right away after an edit
       this.changed = false;    // something needs saving
       this.offsets = [];
@@ -208,6 +212,7 @@
       if (!c) return;
       const lx = x & 15, lz = z & 15, i = (y * 16 + lz) * 16 + lx;
       if (c.blocks[i] === id) return;
+      if (CC.CROP[id]) this.crops.add(x + ',' + y + ',' + z);
       c.blocks[i] = id;
       if (y > c.maxY) c.maxY = y;
       let e = this.edits.get(key);
@@ -232,7 +237,10 @@
       const c = new CC.Chunk(cx, cz);
       this.gen.generate(c);
       const e = this.edits.get(CC.chunkKey(cx, cz));
-      if (e) for (const [i, id] of e) c.blocks[i] = id;
+      if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id]) (c.crops || (c.crops = [])).push(i); }
+      for (const i of c.crops || []) {
+        if (CC.CROP[c.blocks[i]]) this.crops.add((cx * 16 + (i & 15)) + ',' + (i >> 8) + ',' + (cz * 16 + ((i >> 4) & 15)));
+      }
       let y = H - 1;
       scan: for (; y > 0; y--) {
         for (let i = y * 256, end = i + 256; i < end; i++) if (c.blocks[i]) break scan;

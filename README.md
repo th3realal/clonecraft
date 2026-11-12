@@ -1,8 +1,8 @@
 # CloneCraft
 
-An open voxel sandbox game that runs in your browser. Explore an endless procedurally generated world, dig into caves, and build whatever you want.
+An open voxel sandbox game that runs in your browser. Explore an endless procedurally generated world, gather resources, craft tools, stay fed, fight off monsters at night, and build whatever you want.
 
-CloneCraft is an original game: all of its code, textures and sounds were made for this project. There are no downloaded assets and no dependencies.
+CloneCraft is an original game: all of its code, textures, mobs and sounds were made for this project. There are no downloaded assets and no dependencies.
 
 ## Play
 
@@ -18,31 +18,62 @@ That's it. There is nothing to install or build.
 | W A S D | Move |
 | Mouse | Look around |
 | Space | Jump / swim up / fly up |
-| Shift | Sneak / fly down |
-| Double-tap W, or hold Q | Sprint |
+| Shift | Sneak (won't walk off edges) / fly down |
+| Double-tap W, or hold R | Sprint |
 | Double-tap Space | Toggle flying (Creative) |
-| Left click | Break block |
-| Right click | Place block |
+| Left click | Break block / attack |
+| Right click | Place block, open a crafting table, furnace or chest, till with a hoe, plant seeds |
+| Right click a mob | Trade with a settler, tame or sit a wolf, feed or breed animals, shear sheep |
+| Hold right click | Eat the food in your hand, or draw a bow (release to shoot) |
 | Middle click | Pick the block you are looking at |
 | 1-9 / mouse wheel | Choose hotbar slot |
+| Q / Ctrl+Q | Drop one item / the whole stack |
 | E | Inventory and crafting |
 | L | Achievements |
-| F3 | Debug info (position, FPS, biome, seed) |
+| F3 | Debug info (position, FPS, biome, hunger, seed) |
 | Esc | Game menu: options, controls, save and quit |
 
-Every key can be changed in **Options > Controls**.
+Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because Ctrl+W closes the browser tab.
+
+**In the inventory:** left click picks up, places or swaps a stack; right click picks up half or places one; shift-click moves a stack across; press 1-9 over a slot to swap it with the hotbar; click outside the window to throw the held stack.
 
 ## Features
 
-- Endless world generated from a seed: plains, forests, deserts, tundra, mountains, oceans and caves
-- Two modes: **Creative** (unlimited blocks, flight) and **Survival** (mine to collect, crafting, health and fall damage)
-- 39 block types with 32x32 textures, including ores, glass, lamps, plants and coloured cloth
-- 20 achievements that track your progress in each world
-- Smooth lighting with sunlight, lamp light and ambient occlusion
-- Day/night cycle with sun, moon, stars and drifting clouds; animated, reflective water
-- Falling sand and gravel, flowing water, swimming
-- Options menu: FOV, mouse sensitivity, volume, render distance, brightness, GUI scale, smooth lighting, clouds, view bobbing, fullscreen, rebindable keys, and performance settings (render scale, fancy leaves)
-- Your world saves automatically in the browser (one world at a time)
+- **World:** endless and generated from a seed, with plains, forests, deserts, tundra, mountains, oceans, caves and ores
+- **Modes:** **Creative** (every block and item, flight, instant breaking) and **Survival**
+- **Survival:**
+  - health, hunger with hidden saturation, regeneration when well fed, starving, drowning, fall damage, and dropping everything when you die
+  - difficulty settings: Peaceful, Easy, Normal, Hard
+- **Tools:**
+  - pickaxes, axes, shovels and swords in wood, stone, iron, gold and crystal
+  - each tool mines its own kind of block faster
+  - better pickaxes are needed for tougher ores, and tools wear out with use
+- **Crafting:**
+  - 2x2 grid in your inventory and 3x3 on a crafting table, with shaped recipes that can be mirrored
+  - a furnace smelts ore and cooks food using fuel
+  - chests store items
+- **Animals:**
+  - pigs, cows, sheep, chickens and rabbits wander and drop food and materials
+  - feed two of the same animal their favourite food to breed them; babies follow their parents and grow up after 20 minutes
+  - shear sheep for wool, which grows back
+  - wolves roam forests and snow in packs: tame one with bones and it follows you, sits on command and fights for you
+- **Monsters:** they come out in the dark
+  - Shamblers chase you (and settlers) and burn in sunlight
+  - Bone Archers keep their distance and shoot arrows
+  - Puffcaps sneak up, hiss, and explode, blowing holes in the ground
+  - Spiders climb walls and pounce
+- **Villages:**
+  - found in plains, deserts and snowy flats: a well, dirt paths, houses, cobblestone smithies, wheat and carrot farms, and lamp posts
+  - settlers have professions (farmer, butcher, smith, mason, fletcher), go home at night and flee from monsters
+  - trade with settlers using **amber**; each trade gives them experience, and levelling up unlocks better offers, which restock every morning
+  - a Sentinel guards each village from monsters, and turns on you if you attack a settler
+- **Bows and farming:** draw a bow for stronger shots, pick your arrows back up; till soil with a hoe, plant seeds and carrots, and bake bread
+- **Combat:** knockback, critical hits when falling, and invulnerability frames
+- **Blocks and items:** 49 blocks and 69 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants and coloured cloth
+- **Achievements:** 30, following the path from punching trees to iron tools and surviving the night
+- **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
+- **Options:** FOV, sensitivity, volume, difficulty, render distance, brightness, GUI scale, performance settings and rebindable keys
+- **Saving:** your world saves automatically in the browser (one world at a time)
 
 ## How the code is organised
 
@@ -51,19 +82,27 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | File | What it does |
 | --- | --- |
 | `js/core.js` | Shared constants, random numbers, noise, matrix math |
-| `js/textures.js` | Paints every block texture and inventory icon with code |
-| `js/blocks.js` | The block list and crafting recipes |
+| `js/textures.js` | Paints every block, item, mob and HUD texture with code |
+| `js/blocks.js` | The block list: hardness, best tool, drops, light |
+| `js/items.js` | Items, tools, food, fuel, smelting, crafting recipes, creative tabs |
+| `js/villages.js` | Village placement and layout, buildings, professions and trades |
 | `js/world.js` | Chunk storage and terrain generation |
 | `js/mesher.js` | Lighting, and turning blocks into triangles |
-| `js/renderer.js` | WebGL2 drawing: sky, terrain, clouds, water |
+| `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item |
 | `js/player.js` | Movement, collision, ray-casting, sound effects |
-| `js/game.js` | Menus, options, input, inventory, saving, main loop |
-| `css/style.css` | Menus and HUD styling |
+| `js/entities.js` | Mobs (models, AI, spawning, breeding, taming), arrows, particles and dropped items |
+| `js/inventory.js` | Inventory, crafting table, furnace, chest and creative screens |
+| `js/game.js` | Menus, options, input, survival rules, mining and combat, saving, main loop |
+| `css/style.css` | Menus, HUD and inventory styling |
 
 ### Good first changes
 
-- **Add a block:** paint a tile in `js/textures.js` with `tile('name', ...)`, then add a `def(...)` line with a new id in `js/blocks.js`. It appears in the Creative inventory automatically.
-- **Add a recipe:** add a line to `CC.RECIPES` in `js/blocks.js`.
+- **Add a block:** paint a tile in `js/textures.js` with `tile('name', ...)`, add a `def(...)` line with a new id in `js/blocks.js`, then list it in `CC.CREATIVE_TABS` in `js/items.js`.
+- **Add an item or food:** paint a sprite in `js/textures.js`, then add an `item(...)` line in `js/items.js`. Food takes `{ food: [hunger, saturation] }`.
+- **Add a recipe:** add a line to `CC.RECIPES` in `js/items.js`. Smelting recipes go in `CC.SMELT`.
+- **Add a mob:** add an entry to `CC.MOBS` in `js/entities.js`. Its body is a list of boxes, and `hostile: true` makes it attack.
+- **Add a trade:** add a line to a profession in `CC.TRADES` in `js/villages.js`.
+- **Add a village building:** add a kind to the `kinds` list in `layout()` and draw it in `building()` in `js/villages.js`.
 - **Add an achievement:** add a line to `ACHIEVEMENTS` in `js/game.js`.
 - **Change the terrain:** edit `column()` in `js/world.js` (heights and biomes) or `plants()` (trees and flowers).
 - **Change the feel:** walking speed, jump strength and gravity are in `update()` in `js/player.js`.

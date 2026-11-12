@@ -14,6 +14,11 @@
       this.onGround = false; this.flying = false;
       this.inWater = false; this.headInWater = false;
       this.health = 20;
+      this.hw = 0.3; this.h = 1.8;                 // half-width and height (mobs aim at this box)
+      this.food = 20; this.sat = 5; this.exh = 0;   // hunger, saturation, exhaustion
+      this.air = 15;                                // seconds of breath left underwater
+      this.knock = 0;                               // knockback time left (less control)
+      this.jumped = false;
       this.fallPeak = 80;
       this.stepDist = 0;
       this.stepped = false;
@@ -68,9 +73,19 @@
       return wall;
     }
 
-    // inp: {fwd, back, left, right, jump, sneak, sprint}. Returns fall damage taken.
+    // Is there solid ground under the player's feet at (x, z)?
+    groundAt(x, z) {
+      const y = Math.floor(this.y - 0.05);
+      for (const dx of [-HW, HW]) for (const dz of [-HW, HW]) {
+        if (CC.SOLID[this.world.get(Math.floor(x + dx), y, Math.floor(z + dz))]) return true;
+      }
+      return false;
+    }
+
+    // inp: {fwd, back, left, right, jump, sneak, sprint, canSprint, slow}. Returns fall damage taken.
     update(dt, inp) {
       const w = this.world;
+      this.jumped = false;
       if (this.collides()) { this.y = Math.floor(this.y) + 1 + EPS; this.vy = 0; }   // stuck inside a block: pop up
 
       const fx = Math.floor(this.x), fz = Math.floor(this.z);
@@ -81,12 +96,14 @@
       let mx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0), mz = (inp.fwd ? 1 : 0) - (inp.back ? 1 : 0);
       const len = Math.hypot(mx, mz);
       if (len > 0) { mx /= len; mz /= len; }
-      this.sprinting = inp.sprint && mz > 0 && !inp.sneak;
+      this.sprinting = inp.sprint && mz > 0 && !inp.sneak && inp.canSprint !== false;
       let speed = this.flying ? (inp.sprint ? 24 : 11) : inp.sneak ? 1.5 : this.sprinting ? 5.8 : 4.3;
       if (swimming) speed *= 0.55;
+      if (inp.slow) speed *= 0.35;                  // eating
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
       const wx = (mx * c - mz * s) * speed, wz = (-mx * s - mz * c) * speed;
-      const grip = Math.min(1, (this.flying ? 6 : this.onGround ? 14 : swimming ? 4 : 3) * dt);
+      const grip = Math.min(1, (this.knock > 0 ? 1.5 : this.flying ? 6 : this.onGround ? 14 : swimming ? 4 : 3) * dt);
+      this.knock = Math.max(0, this.knock - dt);
       this.vx += (wx - this.vx) * grip;
       this.vz += (wz - this.vz) * grip;
 
@@ -99,12 +116,18 @@
         if (inp.jump) this.vy = Math.min(this.vy + 34 * dt, 4);
       } else {
         this.vy = Math.max(-60, this.vy - 30 * dt);
-        if (inp.jump && this.onGround) this.vy = 8.7;
+        if (inp.jump && this.onGround) { this.vy = 8.7; this.jumped = true; }
       }
 
       const wasGround = this.onGround;
       this.onGround = false;
-      const wall = this.move(this.vx * dt, this.vy * dt, this.vz * dt);
+      let mdx = this.vx * dt, mdz = this.vz * dt;
+      // Sneaking stops you from walking off an edge.
+      if (inp.sneak && wasGround && !this.flying && !swimming) {
+        if (!this.groundAt(this.x + mdx, this.z)) { mdx = 0; this.vx = 0; }
+        if (!this.groundAt(this.x + mdx, this.z + mdz)) { mdz = 0; this.vz = 0; }
+      }
+      const wall = this.move(mdx, this.vy * dt, mdz);
       if (wall && swimming && inp.jump) this.vy = Math.max(this.vy, 6.5);    // climb out of water
       if (this.onGround && this.flying) this.flying = false;
 
@@ -142,7 +165,7 @@
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = world.get(x, y, z);
-      if (id !== B.AIR && id !== B.WATER) return { x, y, z, nx, ny, nz, id };
+      if (id !== B.AIR && id !== B.WATER) return { x, y, z, nx, ny, nz, id, t };
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }
@@ -154,22 +177,24 @@
   // Tiny synthesized effects (filtered noise bursts) - no audio files needed.
   let actx = null, noise = null;
   CC.volume = 0.8;     // 0 = muted, 1 = full
-  CC.sound = function (kind) {
+  CC.sound = function (kind, vol) {
     if (!(CC.volume > 0)) return;
     try {
       if (!actx) {
         actx = new (window.AudioContext || window.webkitAudioContext)();
-        noise = actx.createBuffer(1, actx.sampleRate * 0.4, actx.sampleRate);
+        noise = actx.createBuffer(1, actx.sampleRate * 1.8, actx.sampleRate);
         const d = noise.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
       if (actx.state === 'suspended') actx.resume();
-      const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2], click: [1900, 0.035, 0.12] }[kind];
+      const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2], click: [1900, 0.035, 0.12],
+        eat: [1300, 0.09, 0.3], hit: [520, 0.12, 0.5], tool: [2600, 0.3, 0.4], mobhurt: [760, 0.16, 0.4], grunt: [170, 0.35, 0.35], fizz: [3200, 0.35, 0.18],
+        boom: [220, 1.5, 1.0], bow: [2600, 0.14, 0.35], hiss: [6500, 1.5, 0.14] }[kind];
       const src = actx.createBufferSource(), filter = actx.createBiquadFilter(), gain = actx.createGain();
       src.buffer = noise;
       filter.type = 'lowpass';
       filter.frequency.value = p[0] * (0.85 + Math.random() * 0.3);
-      gain.gain.setValueAtTime(p[2] * CC.volume, actx.currentTime);
+      gain.gain.setValueAtTime(Math.max(0.001, p[2] * CC.volume * (vol === undefined ? 1 : vol)), actx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + p[1]);
       src.connect(filter); filter.connect(gain); gain.connect(actx.destination);
       src.start(actx.currentTime, Math.random() * 0.2, p[1]);

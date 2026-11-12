@@ -15,7 +15,7 @@
   SKY.fill(15, A * (H + 1));                    // above the world: open sky
   const QMASK = (1 << 21) - 1;
   const Q = new Int32Array(QMASK + 1);
-  const { OPAQUE, ATTEN, EMIT, SHAPE, BLEND, CULLSELF, LEAF, TEX_TOP, TEX_BOT, TEX_SIDE } = CC;
+  const { OPAQUE, ATTEN, EMIT, SHAPE, BLEND, CULLSELF, LEAF, TEXF, TEX_SIDE } = CC;
 
   // ---- face tables ----
   // Each face: outward normal and its 4 corners (bottom-left, bottom-right,
@@ -178,6 +178,20 @@
               continue;
             }
 
+            if (shape === 3) {                  // torch: a thin upright post (2x10 pixels of a block)
+              if (on + 48 > ob.length) ob = grow(ob);
+              const s = SKY[i] * 4, l = EMIT[id] * 4, tex = TEX_SIDE[id];
+              for (let f = 0; f < 6; f++) {
+                const v0 = f === 2 ? 6 : f === 3 ? 14 : 6, v1 = f === 2 ? 8 : 16;
+                for (let k = 0; k < 4; k++) {
+                  const j = f * 4 + k;
+                  ob[on++] = CC.packA(x * 16 + 7 + cX[j] * 2, y * 16 + cY[j] * 10, z * 16 + 7 + cZ[j] * 2, FACES[f].shade);
+                  ob[on++] = CC.packB(cU[j] ? 9 : 7, cV[j] ? v1 : v0, tex, s, l, 3);
+                }
+              }
+              continue;
+            }
+
             const blend = BLEND[id], cull = CULLSELF[id] || (CC.fastLeaves && LEAF[id]), glow = EMIT[id] * 4;
             const lowered = shape === 2 && R[i + A] !== id ? 2 : 0;   // water surface sits a little low
             for (let f = 0; f < 6; f++) {
@@ -200,7 +214,7 @@
                 bl[k] = Math.max(glow, (l * 4 / cnt + 0.5) | 0);
                 ao[k] = a;
               }
-              const tex = f === 2 ? TEX_TOP[id] : f === 3 ? TEX_BOT[id] : TEX_SIDE[id];
+              const tex = TEXF[id * 6 + f];
               const shade = FACES[f].shade;
               // Pick the quad's diagonal so shading looks the same in every direction.
               const rot = (ao[0] * 20 + sk[0] + bl[0] + ao[2] * 20 + sk[2] + bl[2]) <
