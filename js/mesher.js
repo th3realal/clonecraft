@@ -140,6 +140,8 @@
     }
   }
 
+  CC.smoothLight = true;   // Options > Video > Smooth Lighting
+
   CC.mesher = {
     // Build (or rebuild) the mesh for one chunk and hand it to the renderer.
     build(world, chunk, renderer) {
@@ -178,6 +180,7 @@
               // Smooth lighting: each corner averages the 4 cells around it.
               for (let k = 0; k < 4; k++) {
                 const j = f * 4 + k;
+                if (!CC.smoothLight) { sk[k] = SKY[nb] * 4; bl[k] = Math.max(glow, BLK[nb] * 4); ao[k] = 3; continue; }
                 const o1 = OPAQUE[R[nb + dS1[j]]], o2 = OPAQUE[R[nb + dS2[j]]];
                 let s = SKY[nb], l = BLK[nb], cnt = 1, a = 0;
                 if (!o1) { s += SKY[nb + dS1[j]]; l += BLK[nb + dS1[j]]; cnt++; }

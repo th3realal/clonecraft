@@ -153,9 +153,9 @@
   // ---------------------------------------------------------------- sound ---
   // Tiny synthesized effects (filtered noise bursts) - no audio files needed.
   let actx = null, noise = null;
-  CC.soundOn = true;
+  CC.volume = 0.8;     // 0 = muted, 1 = full
   CC.sound = function (kind) {
-    if (!CC.soundOn) return;
+    if (!(CC.volume > 0)) return;
     try {
       if (!actx) {
         actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -164,12 +164,12 @@
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
       if (actx.state === 'suspended') actx.resume();
-      const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2] }[kind];
+      const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2], click: [1900, 0.035, 0.12] }[kind];
       const src = actx.createBufferSource(), filter = actx.createBiquadFilter(), gain = actx.createGain();
       src.buffer = noise;
       filter.type = 'lowpass';
       filter.frequency.value = p[0] * (0.85 + Math.random() * 0.3);
-      gain.gain.setValueAtTime(p[2], actx.currentTime);
+      gain.gain.setValueAtTime(p[2] * CC.volume, actx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + p[1]);
       src.connect(filter); filter.connect(gain); gain.connect(actx.destination);
       src.start(actx.currentTime, Math.random() * 0.2, p[1]);

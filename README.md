@@ -27,7 +27,9 @@ That's it. There is nothing to install or build.
 | 1-9 / mouse wheel | Choose hotbar slot |
 | E | Inventory and crafting |
 | F3 | Debug info (position, FPS, biome, seed) |
-| Esc | Pause, settings, save |
+| Esc | Game menu: options, controls, save and quit |
+
+Every key can be changed in **Options > Controls**.
 
 ## Features
 
@@ -37,6 +39,7 @@ That's it. There is nothing to install or build.
 - Smooth lighting with sunlight, lamp light and ambient occlusion
 - Day/night cycle with sun, moon, stars and drifting clouds
 - Falling sand and gravel, flowing water, swimming
+- Options menu: FOV, mouse sensitivity, volume, render distance, brightness, GUI scale, smooth lighting, clouds, view bobbing, fullscreen and rebindable keys
 - Your world saves automatically in the browser (one world at a time)
 
 ## How the code is organised
@@ -52,7 +55,7 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/mesher.js` | Lighting, and turning blocks into triangles |
 | `js/renderer.js` | WebGL2 drawing: sky, terrain, clouds, water |
 | `js/player.js` | Movement, collision, ray-casting, sound effects |
-| `js/game.js` | Menus, input, inventory, saving, main loop |
+| `js/game.js` | Menus, options, input, inventory, saving, main loop |
 | `css/style.css` | Menus and HUD styling |
 
 ### Good first changes

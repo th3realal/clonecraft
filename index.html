@@ -13,6 +13,7 @@
     <div id="underwater"></div>
     <div id="crosshair"></div>
     <pre id="debug" class="hidden"></pre>
+    <div id="fps" class="hidden"></div>
     <div id="toast"></div>
     <div id="bottom">
       <div id="itemname"></div>
@@ -21,77 +22,65 @@
     </div>
   </div>
 
+  <!-- Title screen: the game renders a slowly turning world behind it -->
   <div id="title" class="screen">
-    <h1 class="logo">CloneCraft</h1>
+    <canvas id="logo" aria-label="CloneCraft"></canvas>
     <p class="tag">an open voxel sandbox</p>
     <div class="menu">
-      <button id="btn-continue">Continue World</button>
-      <button id="btn-new">New World</button>
-      <button id="btn-controls">Controls</button>
+      <button id="btn-continue" class="tall"><span>Continue World</span><small id="continue-info"></small></button>
+      <button id="btn-new">Create New World</button>
+      <div class="row">
+        <button id="btn-options">Options...</button>
+        <button id="btn-controls">Controls...</button>
+      </div>
     </div>
-    <p class="foot">Built by the AI Club</p>
+    <div class="corner left">CloneCraft 0.2</div>
+    <div class="corner right">Built by the AI Club</div>
   </div>
 
-  <div id="newworld" class="screen hidden">
-    <h2>New World</h2>
+  <div id="newworld" class="screen dim hidden">
+    <h2>Create New World</h2>
     <div class="menu">
-      <label>Seed (leave blank for a random world)
-        <input id="seed" type="text" maxlength="32" placeholder="random" autocomplete="off">
+      <label>World Seed
+        <input id="seed" type="text" maxlength="32" placeholder="Leave blank for a random world" autocomplete="off" spellcheck="false">
       </label>
-      <div class="row">
-        <button id="mode-creative" class="choice on">Creative</button>
-        <button id="mode-survival" class="choice">Survival</button>
-      </div>
+      <button id="btn-mode"></button>
       <p id="mode-help" class="help"></p>
       <p id="overwrite" class="help warn hidden">Creating a new world replaces your saved world.</p>
-      <button id="btn-create">Create World</button>
-      <button class="back">Back</button>
+      <div class="row">
+        <button id="btn-create">Create World</button>
+        <button class="back">Cancel</button>
+      </div>
     </div>
   </div>
 
-  <div id="controls" class="screen hidden">
-    <h2>Controls</h2>
-    <table class="keys">
-      <tr><td>W A S D</td><td>Move</td></tr>
-      <tr><td>Mouse</td><td>Look around</td></tr>
-      <tr><td>Space</td><td>Jump / swim up / fly up</td></tr>
-      <tr><td>Shift</td><td>Sneak / fly down</td></tr>
-      <tr><td>Double-tap W, or hold Q</td><td>Sprint</td></tr>
-      <tr><td>Double-tap Space</td><td>Toggle flying (Creative)</td></tr>
-      <tr><td>Left click</td><td>Break block</td></tr>
-      <tr><td>Right click</td><td>Place block</td></tr>
-      <tr><td>Middle click</td><td>Pick the block you are looking at</td></tr>
-      <tr><td>1-9 / Mouse wheel</td><td>Choose hotbar slot</td></tr>
-      <tr><td>E</td><td>Inventory and crafting</td></tr>
-      <tr><td>F3</td><td>Debug info</td></tr>
-      <tr><td>Esc</td><td>Pause, settings, save</td></tr>
-    </table>
-    <div class="menu"><button class="back">Back</button></div>
+  <div id="options" class="screen dim hidden">
+    <h2>Options</h2>
+    <div id="opt-tabs" class="tabs"></div>
+    <div id="opt-body" class="optgrid"></div>
+    <p id="opt-help" class="help"></p>
+    <div class="menu narrow"><button class="back">Done</button></div>
   </div>
 
-  <div id="loading" class="screen hidden">
-    <h2>Generating world...</h2>
+  <div id="loading" class="screen solid hidden">
+    <h2>Building Terrain</h2>
+    <div class="bar"><div id="load-bar"></div></div>
   </div>
 
-  <div id="pause" class="screen overlay hidden">
-    <h2>Paused</h2>
+  <div id="pause" class="screen dim hidden">
+    <h2>Game Menu</h2>
     <div class="menu">
       <button id="btn-resume">Back to Game</button>
-      <label>Render distance: <span id="dist-v"></span> chunks
-        <input id="set-dist" type="range" min="3" max="16" step="1">
-      </label>
-      <label>Field of view: <span id="fov-v"></span>
-        <input id="set-fov" type="range" min="50" max="100" step="1">
-      </label>
-      <label>Mouse sensitivity: <span id="sens-v"></span>
-        <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1">
-      </label>
-      <label class="check"><input id="set-sound" type="checkbox"> Sound effects</label>
+      <div class="row">
+        <button id="btn-options2">Options...</button>
+        <button id="btn-controls2">Controls...</button>
+      </div>
       <button id="btn-quit">Save and Quit to Title</button>
     </div>
+    <p id="pause-info" class="help"></p>
   </div>
 
-  <div id="inventory" class="screen overlay hidden">
+  <div id="inventory" class="screen dim hidden">
     <div class="panel">
       <h3 id="inv-title">Blocks</h3>
       <div id="inv-grid" class="grid"></div>
@@ -101,13 +90,15 @@
         <h3>Crafting</h3>
         <div id="craft"></div>
       </div>
-      <p class="help">Press E to close</p>
     </div>
   </div>
 
-  <div id="dead" class="screen overlay hidden">
+  <div id="dead" class="screen dim red hidden">
     <h2>You were hurt too badly!</h2>
-    <div class="menu"><button id="btn-respawn">Respawn</button></div>
+    <div class="menu">
+      <button id="btn-respawn">Respawn</button>
+      <button id="btn-quit2">Save and Quit to Title</button>
+    </div>
   </div>
 
   <div id="error" class="hidden"></div>

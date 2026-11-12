@@ -1,16 +1,17 @@
 'use strict';
-// The game itself: menus, input, breaking/placing blocks, inventory, saving and
-// the main loop that ties the world, player and renderer together.
+// The game itself: menus, options, input, breaking/placing blocks, inventory,
+// saving and the main loop that ties the world, player and renderer together.
 (function () {
   const $ = id => document.getElementById(id);
   const B = CC.B;
-  const SAVE_KEY = 'clonecraft.world.v1', SETTINGS_KEY = 'clonecraft.settings.v1';
+  const SAVE_KEY = 'clonecraft.world.v1', SETTINGS_KEY = 'clonecraft.settings.v2';
   const DAY_SECONDS = 1200;                       // one full day/night cycle = 20 minutes
   const demo = /[?&]demo/.test(location.search);  // index.html?demo starts a world with no menus (for testing)
   const canvas = $('game');
 
-  let renderer, world = null, player = null;
+  let renderer, world = null, player = null;      // player is null while the title screen shows its backdrop world
   let state = 'title';              // title | loading | playing | paused | inventory | dead
+  let submenu = null;               // extra screen open on top of title/paused (options, newworld)
   let mode = 'creative', newMode = 'creative', seedText = '';
   let time = 0.08, seconds = 0;     // time of day 0..1 (0 = sunrise) and seconds played
   let spawn = { x: 0, y: 80, z: 0 };
@@ -19,12 +20,11 @@
   let mouseL = false, mouseR = false, clickCooldown = 0;
   let target = null, breakProgress = 0, breakKey = '', digTimer = 0;
   let waterQ = [], waterBudget = 0, waterTimer = 0;
-  let sprintTap = 0, sprintHeld = false, spaceTap = 0;
+  let sprintTap = 0, sprintHeld = false, jumpTap = 0;
   let saveTimer = 0, regenTimer = 0, fov = 70, heldSlot = -1;
+  let bobPhase = 0, bobAmount = 0;
   let debugOn = false, debugTimer = 0, fps = 0, frames = 0, last = 0;
-
-  const settings = Object.assign({ dist: 8, fov: 70, sens: 1, sound: true }, readJSON(SETTINGS_KEY));
-  CC.soundOn = settings.sound;
+  const menuCam = { x: 0, y: 80, z: 0, yaw: 0 };
 
   function readJSON(key) {
     try { return JSON.parse(localStorage.getItem(key)) || null; } catch (e) { return null; }
@@ -33,20 +33,153 @@
     try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
   }
 
+  // ------------------------------------------------------------- settings ---
+  const DEFAULT_KEYS = {
+    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space',
+    sneak: 'ShiftLeft', sprint: 'KeyQ', inventory: 'KeyE', debug: 'F3',
+  };
+  const stored = readJSON(SETTINGS_KEY) || {};
+  const settings = Object.assign({
+    fov: 70, sens: 100, invertY: false, volume: 80, bob: true, dayCycle: true,
+    dist: 8, brightness: 50, gui: 'auto', smooth: true, clouds: true, showFps: false,
+  }, stored);
+  settings.keys = Object.assign({}, DEFAULT_KEYS, stored.keys);
+  const saveSettings = () => writeJSON(SETTINGS_KEY, settings);
+
+  function applySettings() {
+    CC.volume = settings.volume / 100;
+    const scale = { small: 0.85, normal: 1, large: 1.25 }[settings.gui] || Math.max(0.8, Math.min(1.5, window.innerHeight / 820));
+    document.documentElement.style.fontSize = (16 * scale) + 'px';
+    $('fps').classList.toggle('hidden', !settings.showFps);
+    if (CC.smoothLight !== settings.smooth) {
+      CC.smoothLight = settings.smooth;
+      if (world) for (const c of world.chunks.values()) c.dirty = true;   // re-light everything
+    }
+  }
+
+  // Each tab is a list of controls: [type, setting, ...details].
+  const OPTION_TABS = {
+    General: [
+      ['range', 'fov', 50, 110, 1, v => 'FOV: ' + (v === 70 ? 'Normal' : v === 110 ? 'Wide' : v)],
+      ['range', 'sens', 10, 250, 5, v => 'Mouse Sensitivity: ' + v + '%'],
+      ['range', 'volume', 0, 100, 5, v => 'Volume: ' + (v ? v + '%' : 'OFF')],
+      ['toggle', 'invertY', 'Invert Mouse'],
+      ['toggle', 'bob', 'View Bobbing'],
+      ['toggle', 'dayCycle', 'Daylight Cycle'],
+    ],
+    Video: [
+      ['range', 'dist', 3, 16, 1, v => 'Render Distance: ' + v + ' chunks'],
+      ['range', 'brightness', 0, 100, 5, v => 'Brightness: ' + (v === 0 ? 'Moody' : v === 100 ? 'Bright' : v + '%')],
+      ['cycle', 'gui', ['auto', 'small', 'normal', 'large'], 'GUI Scale'],
+      ['toggle', 'smooth', 'Smooth Lighting'],
+      ['toggle', 'clouds', 'Clouds'],
+      ['toggle', 'showFps', 'Show FPS'],
+      ['fullscreen'],
+    ],
+    Controls: null,   // built by buildControls()
+  };
+  const OPTION_HELP = {
+    General: 'Daylight Cycle off keeps the sun where it is.',
+    Video: 'Lower Render Distance if the game feels slow.',
+    Controls: 'Click a key, then press the new one. Esc cancels.',
+  };
+  const ACTIONS = [
+    ['forward', 'Walk Forward'], ['back', 'Walk Backward'], ['left', 'Strafe Left'], ['right', 'Strafe Right'],
+    ['jump', 'Jump / Fly Up'], ['sneak', 'Sneak / Fly Down'], ['sprint', 'Sprint'], ['inventory', 'Inventory'], ['debug', 'Debug Info'],
+  ];
+  let optTab = 'General', rebinding = null;
+
+  function keyName(code) {
+    return code.replace(/^Key|^Digit/, '').replace(/^Arrow(.+)/, '$1 Arrow').replace(/(.+)(Left|Right)$/, '$2 $1').replace(/^Numpad/, 'Num ');
+  }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  const upper = s => s[0].toUpperCase() + s.slice(1);
+
+  function buildOptions() {
+    const tabs = $('opt-tabs'), body = $('opt-body');
+    tabs.innerHTML = body.innerHTML = '';
+    for (const name in OPTION_TABS) {
+      const b = el('button', name === optTab ? 'on' : '', name);
+      b.onclick = () => { optTab = name; rebinding = null; buildOptions(); };
+      tabs.appendChild(b);
+    }
+    $('opt-help').textContent = OPTION_HELP[optTab];
+    if (optTab === 'Controls') return buildControls(body);
+
+    const changed = () => { applySettings(); saveSettings(); };
+    for (const [type, key, a, b, c, d] of OPTION_TABS[optTab]) {
+      if (type === 'range') {
+        const wrap = el('div', 'slider'), label = el('span'), input = el('input');
+        input.type = 'range'; input.min = a; input.max = b; input.step = c; input.value = settings[key];
+        const show = () => { label.textContent = d(settings[key]); wrap.style.setProperty('--p', (settings[key] - a) / (b - a)); };
+        input.oninput = () => { settings[key] = Number(input.value); show(); changed(); };
+        show();
+        wrap.append(label, input);
+        body.appendChild(wrap);
+      } else if (type === 'toggle') {
+        const btn = el('button', '', a + ': ' + (settings[key] ? 'ON' : 'OFF'));
+        btn.onclick = () => { settings[key] = !settings[key]; changed(); buildOptions(); };
+        body.appendChild(btn);
+      } else if (type === 'cycle') {
+        const btn = el('button', '', b + ': ' + upper(settings[key]));
+        btn.onclick = () => { settings[key] = a[(a.indexOf(settings[key]) + 1) % a.length]; changed(); buildOptions(); };
+        body.appendChild(btn);
+      } else if (type === 'fullscreen') {
+        const btn = el('button', '', 'Fullscreen: ' + (document.fullscreenElement ? 'ON' : 'OFF'));
+        btn.onclick = () => {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else document.documentElement.requestFullscreen().catch(() => toast('Fullscreen is not available here'));
+        };
+        body.appendChild(btn);
+      }
+    }
+  }
+
+  function buildControls(body) {
+    const used = Object.values(settings.keys);
+    for (const [action, label] of ACTIONS) {
+      const row = el('div', 'bind'), code = settings.keys[action];
+      const clash = used.filter(c => c === code).length > 1;
+      const btn = el('button', rebinding === action ? 'wait' : clash ? 'clash' : '', rebinding === action ? '> press a key <' : keyName(code));
+      btn.onclick = () => { rebinding = action; buildOptions(); };
+      row.append(el('span', '', label), btn);
+      body.appendChild(row);
+    }
+    const reset = el('button', '', 'Reset Keys');
+    reset.onclick = () => { settings.keys = Object.assign({}, DEFAULT_KEYS); saveSettings(); buildOptions(); };
+    body.appendChild(reset);
+    body.appendChild(el('p', 'help wide',
+      'Left click: break  •  Right click: place  •  Middle click: pick block  •  1-9 or wheel: hotbar  •  ' +
+      'Double-tap forward: sprint  •  Double-tap jump: fly (Creative)  •  Esc: game menu'));
+  }
+
   // ------------------------------------------------------------- screens ---
+  function showOnly(id) {
+    for (const s of document.querySelectorAll('.screen')) s.classList.add('hidden');
+    if (id) $(id).classList.remove('hidden');
+  }
   function setState(s) {
     state = s;
-    for (const el of document.querySelectorAll('.screen')) el.classList.add('hidden');
-    const screen = { title: 'title', loading: 'loading', paused: 'pause', inventory: 'inventory', dead: 'dead' }[s];
-    if (screen) $(screen).classList.remove('hidden');
+    submenu = null; rebinding = null;
+    showOnly({ title: 'title', loading: 'loading', paused: 'pause', inventory: 'inventory', dead: 'dead' }[s]);
     $('hud').classList.toggle('hidden', s === 'title' || s === 'loading');
     if (s !== 'playing') { mouseL = mouseR = false; for (const k in keys) keys[k] = false; }
-    if (s === 'title') $('btn-continue').disabled = !readJSON(SAVE_KEY);
+    if (s === 'title') {
+      const saved = readJSON(SAVE_KEY);
+      $('btn-continue').disabled = !saved;
+      $('continue-info').textContent = saved ? upper(saved.mode) + ' Mode  •  Seed: ' + saved.seedText : '';
+    }
+    if (s === 'paused') $('pause-info').textContent = upper(mode) + ' Mode  •  Seed: ' + seedText;
   }
-  function showMenu(id) {
-    for (const el of document.querySelectorAll('.screen')) el.classList.add('hidden');
-    $(id).classList.remove('hidden');
-  }
+  function openMenu(id) { submenu = id; showOnly(id); }
+  function closeMenu() { setState(player ? 'paused' : 'title'); }
+  function openOptions(tab) { optTab = tab; buildOptions(); openMenu('options'); }
+
   function lock() {
     if (demo) return;
     try {
@@ -64,6 +197,49 @@
     $('toast').style.opacity = 1;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { $('toast').style.opacity = 0; }, 1800);
+  }
+
+  // The title logo is drawn from the game's own grass and dirt textures.
+  function drawLogo() {
+    const FONT = {
+      C: '01110100011000010000100001000101110', L: '10000100001000010000100001000011111',
+      O: '01110100011000110001100011000101110', N: '10001110011010110011100011000110001',
+      E: '11111100001000011110100001000011111', R: '11110100011000111110101001001010001',
+      A: '01110100011000111111100011000110001', F: '11111100001000011110100001000010000',
+      T: '11111001000010000100001000010000100',
+    };
+    const text = 'CLONECRAFT', S = 16, depth = 6;
+    const cols = text.length * 6 - 1, c = $('logo');
+    c.width = cols * S + depth; c.height = 7 * S + depth;
+    const g = c.getContext('2d');
+    const on = (col, row) => {
+      const ch = FONT[text[(col / 6) | 0]], x = col % 6;
+      return col >= 0 && col < cols && row >= 0 && row < 7 && x < 5 && ch[row * 5 + x] === '1';
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      for (let row = 0; row < 7; row++) for (let col = 0; col < cols; col++) {
+        if (!on(col, row)) continue;
+        if (pass === 0) {                       // dark "side" of each block, for a 3D look
+          g.fillStyle = '#2b1d12';
+          for (let k = 1; k <= depth; k++) g.fillRect(col * S + k, row * S + k, S, S);
+        } else {
+          g.drawImage(CC.tileCanvas(on(col, row - 1) ? CC.TILE.dirt : CC.TILE.grass_side), col * S, row * S);
+        }
+      }
+    }
+  }
+
+  // A quiet world that turns slowly behind the title screen.
+  function startMenuWorld() {
+    world = new CC.World(20260);
+    player = null;
+    let best = 0;
+    for (let i = 0; i < 300; i++) {
+      const x = Math.round(Math.cos(i * 0.7) * i * 5), z = Math.round(Math.sin(i * 0.7) * i * 5);
+      const h = world.gen.column(x, z);
+      if (h > CC.SEA + 2 && h < 70 && world.gen.biome === 1) { menuCam.x = x + 0.5; menuCam.z = z + 0.5; best = h; break; }
+    }
+    menuCam.y = Math.max(best, CC.SEA) + 15;
   }
 
   // ----------------------------------------------------------- inventory ---
@@ -92,12 +268,11 @@
     return '<img alt="" src="' + CC.icon(s.id) + '">' + (mode === 'survival' && s.count > 1 ? '<span>' + s.count + '</span>' : '');
   }
   function makeSlot(parent, s, cls, title, onClick) {
-    const el = document.createElement('div');
-    el.className = 'slot' + (cls ? ' ' + cls : '');
-    el.innerHTML = slotHTML(s);
-    if (title) el.title = title;
-    if (onClick) el.onclick = onClick;
-    parent.appendChild(el);
+    const e = el('div', 'slot' + (cls ? ' ' + cls : ''));
+    e.innerHTML = slotHTML(s);
+    if (title) e.title = title;
+    if (onClick) e.onclick = onClick;
+    parent.appendChild(e);
   }
   function drawHotbar() {
     const bar = $('hotbar');
@@ -160,7 +335,7 @@
 
   // -------------------------------------------------------------- saving ---
   function save() {
-    if (!world || demo) return;
+    if (!world || !player || demo) return;
     const edits = {};
     for (const [key, m] of world.edits) {
       const a = [];
@@ -180,6 +355,7 @@
 
   async function startWorld(saved, seedInput, chosenMode) {
     setState('loading');
+    $('load-bar').style.width = '0';
     await nextTick();
     if (world) world.dispose(renderer);
 
@@ -226,6 +402,7 @@
     const pcx = Math.floor(player.x / 16), pcz = Math.floor(player.z / 16);
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) world.generateChunk(pcx + dx, pcz + dz);
+      $('load-bar').style.width = ((dz + 3) * 20) + '%';
       await nextTick();
     }
     if (!saved) {
@@ -244,8 +421,9 @@
 
   function quitToTitle() {
     save();
+    unlock();
     world.dispose(renderer);
-    world = null; player = null;
+    startMenuWorld();
     setState('title');
   }
 
@@ -341,10 +519,11 @@
     const pc = world.chunk(Math.floor(player.x / 16), Math.floor(player.z / 16));
     if (!pc || !pc.mesh) return;                 // wait for the ground to exist
 
+    const K = settings.keys;
     const damage = player.update(dt, {
-      fwd: keys.KeyW || keys.ArrowUp, back: keys.KeyS || keys.ArrowDown,
-      left: keys.KeyA || keys.ArrowLeft, right: keys.KeyD || keys.ArrowRight,
-      jump: keys.Space, sneak: keys.ShiftLeft || keys.ShiftRight, sprint: sprintHeld || keys.KeyQ,
+      fwd: keys[K.forward] || keys.ArrowUp, back: keys[K.back] || keys.ArrowDown,
+      left: keys[K.left] || keys.ArrowLeft, right: keys[K.right] || keys.ArrowRight,
+      jump: keys[K.jump], sneak: keys[K.sneak], sprint: sprintHeld || keys[K.sprint],
     });
     if (mode === 'survival' && player.flying) player.flying = false;
     hurt(damage);
@@ -376,37 +555,39 @@
     if ((waterTimer += dt) > 0.15) { waterTimer = 0; if (waterQ.length) tickWater(); }
     if (mode === 'survival' && player.health < 20 && (regenTimer += dt) > 4) { regenTimer = 0; player.health++; drawHotbar(); }
     if ((saveTimer += dt) > 15) { saveTimer = 0; if (world.changed) save(); }
-    time = (time + dt / DAY_SECONDS) % 1;
+    if (settings.dayCycle) time = (time + dt / DAY_SECONDS) % 1;
     seconds += dt;
+
+    // View bobbing: a gentle sway that follows walking speed.
+    const walking = player.onGround ? Math.min(1, Math.hypot(player.vx, player.vz) / 4.3) : 0;
+    bobAmount += (walking - bobAmount) * Math.min(1, dt * 8);
+    bobPhase += dt * 7.5 * (0.4 + walking);
   }
 
   const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-  function draw(dt) {
-    const ang = time * Math.PI * 2, elev = Math.sin(ang);
+  // Work out sky colours and fog for the time of day, then draw the scene.
+  function draw(cam, timeOfDay, dist, underwater, highlight, crack) {
+    const ang = timeOfDay * Math.PI * 2, elev = Math.sin(ang);
     const dayF = CC.smooth(-0.15, 0.25, elev);
     const sunset = Math.max(0, 1 - Math.abs(elev) * 4);
     let fog = lerp3([0.03, 0.045, 0.1], [0.68, 0.81, 0.96], dayF);
     fog = lerp3(fog, [0.95, 0.52, 0.28], sunset * 0.6);
     const day = 0.3 + 0.7 * dayF;
-    const fogFar = settings.dist * 16 - 6;
+    const fogFar = dist * 16 - 6;
     const env = {
       skyTop: lerp3([0.01, 0.015, 0.05], [0.3, 0.52, 0.92], dayF),
       fog, day, night: 1 - dayF,
       sun: [Math.cos(ang) * 0.94, elev * 0.94, 0.34],
       cloud: lerp3(lerp3([0.12, 0.13, 0.18], [1, 1, 1], dayF), [1, 0.7, 0.5], sunset * 0.4),
-      fogNear: fogFar * 0.62, fogFar, seconds, underwater: player.headInWater,
+      fogNear: fogFar * 0.62, fogFar, seconds, underwater,
+      clouds: settings.clouds, minLight: 0.015 + settings.brightness * 0.0013,
     };
-    if (env.underwater) {
+    if (underwater) {
       env.fog = [0.05 * day, 0.2 * day, 0.45 * day];
       env.fogNear = 0; env.fogFar = 28;
     }
-    $('underwater').style.display = env.underwater ? 'block' : 'none';
-    const wantFov = settings.fov + (player.sprinting && !player.flying ? 8 : 0);
-    fov += (wantFov - fov) * Math.min(1, dt * 10);
-    const crack = mode === 'survival' && breakProgress > 0 ? Math.floor(breakProgress * 5) : -1;
-    renderer.render(world, { x: player.x, y: player.y + player.eye, z: player.z, yaw: player.yaw, pitch: player.pitch, fov },
-      env, state === 'playing' ? target : null, crack);
+    renderer.render(world, cam, env, highlight, crack);
   }
 
   function drawDebug() {
@@ -430,56 +611,93 @@
 
   // One frame of the game: update, stream in terrain, draw.
   function tick(dt) {
-    if (!world || state === 'loading' || state === 'title') return;
+    if (!world || state === 'loading') return;
+    if (!player) {                               // title screen backdrop
+      const dist = Math.min(settings.dist, 7);
+      menuCam.yaw += dt * 0.045;
+      seconds += dt;
+      world.update(menuCam.x, menuCam.z, dist, CC.mesher, renderer, 6);
+      draw({ x: menuCam.x, y: menuCam.y, z: menuCam.z, yaw: menuCam.yaw, pitch: -0.2, fov: 72 }, 0.11, dist, false, null, -1);
+      return;
+    }
     if (state === 'playing') step(dt);
-    if (!world) return;
+    if (!player) return;
     world.update(player.x, player.z, settings.dist, CC.mesher, renderer, 7);
-    draw(dt);
+
+    const wantFov = settings.fov + (player.sprinting && !player.flying ? 8 : 0);
+    fov += (wantFov - fov) * Math.min(1, dt * 10);
+    const bob = settings.bob ? bobAmount : 0, side = Math.cos(bobPhase) * 0.035 * bob;
+    const cam = {
+      x: player.x + Math.cos(player.yaw) * side,
+      y: player.y + player.eye + Math.abs(Math.sin(bobPhase)) * 0.06 * bob,
+      z: player.z - Math.sin(player.yaw) * side,
+      yaw: player.yaw, pitch: player.pitch, fov,
+    };
+    $('underwater').style.display = player.headInWater ? 'block' : 'none';
+    const crack = mode === 'survival' && breakProgress > 0 ? Math.floor(breakProgress * 5) : -1;
+    draw(cam, time, settings.dist, player.headInWater, state === 'playing' ? target : null, crack);
+
     frames++;
     if ((debugTimer += dt) >= 0.5) {
       fps = Math.round(frames / debugTimer);
       frames = 0; debugTimer = 0;
       if (debugOn) drawDebug();
+      if (settings.showFps) $('fps').textContent = fps + ' fps';
       if (demo) document.title = 'CC-OK loaded=' + world.chunks.size + ' drawn=' + renderer.drawn + ' queued=' + world.pending + ' fps=' + fps;
     }
   }
 
   // --------------------------------------------------------------- input ---
   document.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
-    const code = e.code;
+    const code = e.code, K = settings.keys;
+    if (rebinding) {                             // Options > Controls is waiting for a key
+      e.preventDefault();
+      if (code !== 'Escape') { settings.keys[rebinding] = code; saveSettings(); }
+      rebinding = null;
+      buildOptions();
+      return;
+    }
+    if (e.target.tagName === 'INPUT' && e.target.type === 'text') {
+      if (code === 'Enter' && submenu === 'newworld') $('btn-create').click();
+      if (code === 'Escape') closeMenu();
+      return;
+    }
     if (state === 'playing') {
-      if (['Space', 'Tab', 'F3', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+      if (code === 'Tab' || code.startsWith('Arrow') || Object.values(K).includes(code)) e.preventDefault();
       if (!e.repeat) {
         const now = performance.now();
-        if (code === 'KeyW') { sprintHeld = now - sprintTap < 280; sprintTap = now; }
-        if (code === 'Space') {
-          if (mode === 'creative' && now - spaceTap < 280) {
+        if (code === K.forward) { sprintHeld = now - sprintTap < 280; sprintTap = now; }
+        if (code === K.jump) {
+          if (mode === 'creative' && now - jumpTap < 280) {
             player.flying = !player.flying; player.vy = 0;
             toast(player.flying ? 'Flying' : 'Walking');
-            spaceTap = 0;
-          } else spaceTap = now;
+            jumpTap = 0;
+          } else jumpTap = now;
         }
         if (code.startsWith('Digit') && code !== 'Digit0') select(Number(code[5]) - 1);
-        if (code === 'KeyE') { heldSlot = -1; setState('inventory'); unlock(); drawInventory(); return; }
-        if (code === 'F3') { debugOn = !debugOn; $('debug').classList.toggle('hidden', !debugOn); if (debugOn) drawDebug(); }
+        if (code === K.inventory) { heldSlot = -1; setState('inventory'); unlock(); drawInventory(); return; }
+        if (code === K.debug) { debugOn = !debugOn; $('debug').classList.toggle('hidden', !debugOn); if (debugOn) drawDebug(); }
       }
       keys[code] = true;
-    } else if (state === 'inventory' && (code === 'KeyE' || code === 'Escape') && !e.repeat) {
+    } else if (e.repeat) {
+      return;
+    } else if (state === 'inventory' && (code === K.inventory || code === 'Escape')) {
       resume();
-    } else if (state === 'paused' && code === 'Escape' && !e.repeat) {
-      resume();
+    } else if (code === 'Escape') {
+      if (submenu) closeMenu();
+      else if (state === 'paused') resume();
     }
   });
   document.addEventListener('keyup', e => {
     keys[e.code] = false;
-    if (e.code === 'KeyW') sprintHeld = false;
+    if (e.code === settings.keys.forward) sprintHeld = false;
   });
   document.addEventListener('mousemove', e => {
     if (state !== 'playing' || !player || (!demo && document.pointerLockElement !== canvas)) return;
     if (demo && !e.buttons) return;
-    player.yaw -= e.movementX * 0.0023 * settings.sens;
-    player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch - e.movementY * 0.0023 * settings.sens));
+    const k = 0.0023 * settings.sens / 100;
+    player.yaw -= e.movementX * k;
+    player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch - e.movementY * k * (settings.invertY ? -1 : 1)));
   });
   canvas.addEventListener('mousedown', e => {
     if (state !== 'playing') return;
@@ -502,7 +720,10 @@
   document.addEventListener('pointerlockchange', () => {
     if (!demo && document.pointerLockElement !== canvas && state === 'playing') pause();
   });
+  document.addEventListener('fullscreenchange', () => { if (submenu === 'options') buildOptions(); });
+  document.addEventListener('click', e => { if (e.target.closest('button')) CC.sound('click'); });
   window.addEventListener('blur', () => { if (state === 'playing' && !demo) pause(); });
+  window.addEventListener('resize', applySettings);
   window.addEventListener('beforeunload', save);
 
   // ------------------------------------------------------------- buttons ---
@@ -512,19 +733,23 @@
   };
   function pickMode(m) {
     newMode = m;
-    $('mode-creative').classList.toggle('on', m === 'creative');
-    $('mode-survival').classList.toggle('on', m === 'survival');
+    $('btn-mode').textContent = 'Game Mode: ' + upper(m);
     $('mode-help').textContent = MODE_HELP[m];
   }
   $('btn-continue').onclick = () => { const s = readJSON(SAVE_KEY); if (s) startWorld(s); };
-  $('btn-new').onclick = () => { $('overwrite').classList.toggle('hidden', !readJSON(SAVE_KEY)); pickMode(newMode); showMenu('newworld'); };
-  $('btn-controls').onclick = () => showMenu('controls');
-  for (const b of document.querySelectorAll('.back')) b.onclick = () => setState('title');
-  $('mode-creative').onclick = () => pickMode('creative');
-  $('mode-survival').onclick = () => pickMode('survival');
+  $('btn-new').onclick = () => {
+    $('overwrite').classList.toggle('hidden', !readJSON(SAVE_KEY));
+    pickMode(newMode);
+    openMenu('newworld');
+    $('seed').focus();
+  };
+  $('btn-mode').onclick = () => pickMode(newMode === 'creative' ? 'survival' : 'creative');
   $('btn-create').onclick = () => startWorld(null, $('seed').value, newMode);
+  $('btn-options').onclick = $('btn-options2').onclick = () => openOptions('General');
+  $('btn-controls').onclick = $('btn-controls2').onclick = () => openOptions('Controls');
+  for (const b of document.querySelectorAll('.back')) b.onclick = closeMenu;
   $('btn-resume').onclick = resume;
-  $('btn-quit').onclick = quitToTitle;
+  $('btn-quit').onclick = $('btn-quit2').onclick = quitToTitle;
   $('btn-respawn').onclick = () => {
     player.x = spawn.x; player.y = spawn.y; player.z = spawn.z;
     player.vx = player.vy = player.vz = 0;
@@ -533,23 +758,16 @@
     resume();
   };
 
-  function bindSetting(id, key, label, format) {
-    const el = $(id);
-    el.value = settings[key];
-    const show = () => { $(label).textContent = format(settings[key]); };
-    el.oninput = () => { settings[key] = Number(el.value); show(); writeJSON(SETTINGS_KEY, settings); };
-    show();
-  }
-  bindSetting('set-dist', 'dist', 'dist-v', v => v);
-  bindSetting('set-fov', 'fov', 'fov-v', v => v + '°');
-  bindSetting('set-sens', 'sens', 'sens-v', v => v.toFixed(1) + 'x');
-  $('set-sound').checked = settings.sound;
-  $('set-sound').onchange = () => { settings.sound = CC.soundOn = $('set-sound').checked; writeJSON(SETTINGS_KEY, settings); };
-
   // ---------------------------------------------------------------- boot ---
   renderer = new CC.Renderer(canvas);
+  const css = document.documentElement.style;
+  css.setProperty('--tile-stone', 'url(' + CC.tileCanvas(CC.TILE.stone).toDataURL() + ')');
+  css.setProperty('--tile-dirt', 'url(' + CC.tileCanvas(CC.TILE.dirt).toDataURL() + ')');
+  applySettings();
+  drawLogo();
+  startMenuWorld();
   setState('title');
   requestAnimationFrame(frame);
   if (demo) startWorld(null, 'demo', /survival/.test(location.search) ? 'survival' : 'creative');
-  CC.debug = { tick, setTime(t) { time = t; }, get state() { return state; }, get world() { return world; }, get player() { return player; }, inv, settings };
+  CC.debug = { tick, openOptions, setTime(t) { time = t; }, get state() { return state; }, get world() { return world; }, get player() { return player; }, inv, settings };
 })();

@@ -22,7 +22,7 @@ void main() {
 precision highp float; precision highp sampler2DArray;
 in vec3 vUV; in vec2 vLight; in float vShade; in float vDist;
 uniform sampler2DArray uTex;
-uniform float uDay, uAlphaTest;
+uniform float uDay, uAlphaTest, uMin;
 uniform vec3 uFog;
 uniform vec2 uFogRange;
 out vec4 o;
@@ -31,7 +31,7 @@ void main() {
   if (t.a < uAlphaTest) discard;
   float sky = vLight.x * uDay, lamp = vLight.y;
   float l = max(sky, lamp);
-  float bright = 0.035 + 0.965 * pow(0.8, 15.0 * (1.0 - l));
+  float bright = uMin + (1.0 - uMin) * pow(0.8, 15.0 * (1.0 - l));
   vec3 warm = mix(vec3(1.0), vec3(1.0, 0.88, 0.7), clamp(lamp - sky, 0.0, 1.0) * 0.7);
   vec3 c = t.rgb * bright * vShade * warm;
   o = vec4(mix(c, uFog, smoothstep(uFogRange.x, uFogRange.y, vDist)), t.a);
@@ -114,7 +114,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       this.canvas = canvas;
       const gl = this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('This browser does not support WebGL2, which CloneCraft needs.');
-      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uOrigin', 'uTex', 'uDay', 'uAlphaTest', 'uFog', 'uFogRange']);
+      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uOrigin', 'uTex', 'uDay', 'uAlphaTest', 'uFog', 'uFogRange', 'uMin']);
       this.sky = this.program(SKY_VS, SKY_FS, ['uCam', 'uTan', 'uTop', 'uHorizon', 'uSun', 'uNight']);
       this.cloud = this.program(CLOUD_VS, CLOUD_FS, ['uMVP', 'uY', 'uCam', 'uColor', 'uTime']);
       this.line = this.program(LINE_VS, LINE_FS, ['uMVP', 'uOrigin']);
@@ -289,6 +289,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       gl.uniform3fv(T.u.uFog, env.fog);
       gl.uniform2f(T.u.uFogRange, env.fogNear, env.fogFar);
       gl.uniform1f(T.u.uAlphaTest, 0.35);
+      gl.uniform1f(T.u.uMin, env.minLight);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
       for (const c of vis) {
@@ -301,7 +302,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       // --- clouds ---
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      if (!env.underwater) {
+      if (!env.underwater && env.clouds) {
         gl.useProgram(this.cloud.p);
         gl.uniformMatrix4fv(this.cloud.u.uMVP, false, mvp32);
         gl.uniform1f(this.cloud.u.uY, 132.5 - cam.y);
