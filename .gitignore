@@ -1,0 +1,13 @@
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Local-only files
+_test.html
+*.log
+node_modules/
+.claude/settings.local.json

@@ -1,0 +1,305 @@
+'use strict';
+// World storage and terrain generation. The world is an endless grid of 16x128x16
+// chunks. Terrain comes entirely from the seed, so only the player's edits are saved.
+(function () {
+  const B = CC.B, SEA = CC.SEA, H = CC.HEIGHT;
+  const BIOME = { PLAINS: 0, FOREST: 1, DESERT: 2, SNOW: 3 };
+  CC.BIOME_NAMES = ['Plains', 'Forest', 'Desert', 'Tundra'];
+
+  CC.chunkKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+
+  CC.Chunk = class {
+    constructor(cx, cz) {
+      this.cx = cx; this.cz = cz;
+      this.blocks = new Uint8Array(16 * 16 * H);   // index = (y*16 + z)*16 + x
+      this.maxY = 0;       // highest layer that may contain blocks
+      this.dirty = true;   // needs its mesh (re)built
+      this.mesh = null;
+    }
+  };
+
+  // ----------------------------------------------------------- generator ---
+  CC.Generator = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.nCont = CC.makeNoise(seed + 11);    // continents: land vs ocean
+      this.nMount = CC.makeNoise(seed + 23);   // where mountains rise
+      this.nDetail = CC.makeNoise(seed + 37);  // small hills
+      this.nTemp = CC.makeNoise(seed + 41);
+      this.nWet = CC.makeNoise(seed + 53);
+      this.nCaveA = CC.makeNoise(seed + 67);
+      this.nCaveB = CC.makeNoise(seed + 79);
+      this.biome = 0;                          // biome of the last column() call
+      this.hs = new Int16Array(400);
+      this.bs = new Uint8Array(400);
+    }
+
+    // Ground height of a world column. Also sets this.biome.
+    column(wx, wz) {
+      const c = this.nCont.fbm2(wx / 380, wz / 380, 4);
+      const m = this.nMount.fbm2(wx / 230 + 100, wz / 230, 3);
+      const d = this.nDetail.fbm2(wx / 48, wz / 48, 4);
+      let h = SEA + 5 + c * 44 + d * 5;
+      const mm = CC.smooth(0.06, 0.4, m) * CC.smooth(-0.04, 0.12, c);
+      h += mm * mm * (50 + d * 16);
+      const t = this.nTemp.fbm2(wx / 520, wz / 520, 2);
+      const w = this.nWet.fbm2(wx / 420 + 300, wz / 420, 2);
+      this.biome = t > 0.16 && w < 0.06 ? BIOME.DESERT : t < -0.18 ? BIOME.SNOW : w > 0.04 ? BIOME.FOREST : BIOME.PLAINS;
+      return Math.max(4, Math.min(H - 8, Math.round(h)));
+    }
+
+    isCave(wx, y, wz) {
+      if (y < 3) return false;
+      const a = this.nCaveA.n3(wx / 36, y / 22, wz / 36);
+      const b = this.nCaveB.n3(wx / 36, y / 22, wz / 36);
+      if (a * a + b * b < 0.011) return true;                                   // winding tunnels
+      return y < 40 && this.nCaveA.n3(wx / 70 + 50, y / 38, wz / 70) > 0.44 + y * 0.004;  // deep caverns
+    }
+
+    generate(chunk) {
+      const b = chunk.blocks, ox = chunk.cx * 16, oz = chunk.cz * 16, seed = this.seed;
+      const hs = this.hs, bs = this.bs;
+      // Heights for the chunk plus a 2-block border, so trees can cross chunk edges.
+      for (let lz = -2; lz < 18; lz++) {
+        for (let lx = -2; lx < 18; lx++) {
+          const i = (lz + 2) * 20 + lx + 2;
+          hs[i] = this.column(ox + lx, oz + lz);
+          bs[i] = this.biome;
+        }
+      }
+
+      for (let z = 0; z < 16; z++) {
+        for (let x = 0; x < 16; x++) {
+          const wx = ox + x, wz = oz + z;
+          const h = hs[(z + 2) * 20 + x + 2], biome = bs[(z + 2) * 20 + x + 2];
+          const jitter = (CC.hash2(wx, wz, seed + 3) - 0.5) * 5;
+          let top, fill;
+          if (h + jitter > 104) { top = B.SNOW; fill = B.STONE; }
+          else if (h + jitter > 90) { top = fill = B.STONE; }
+          else if (h <= SEA + 1) {
+            top = fill = h < SEA - 9 ? B.GRAVEL : B.SAND;
+            if (h < SEA - 2 && CC.hash2(wx >> 3, wz >> 3, seed + 4) < 0.12) top = fill = B.CLAY;
+          }
+          else if (biome === BIOME.DESERT) { top = fill = B.SAND; }
+          else if (biome === BIOME.SNOW) { top = B.SNOW; fill = B.DIRT; }
+          else { top = B.GRASS; fill = B.DIRT; }
+
+          const protectSeabed = h <= SEA + 2;
+          for (let y = 0; y <= Math.max(h, SEA); y++) {
+            let id;
+            if (y === 0 || (y < 3 && CC.hash2(wx * 3 + y, wz, seed) < 0.5)) id = B.BEDROCK;
+            else if (y > h) id = (y === SEA && biome === BIOME.SNOW) ? B.ICE : B.WATER;
+            else if (y === h) id = top;
+            else if (y > h - 4) id = fill;
+            else if (y > h - 8 && fill === B.SAND) id = B.SANDSTONE;
+            else id = B.STONE;
+            if (id !== B.BEDROCK && y <= h && !(protectSeabed && y > h - 6) && this.isCave(wx, y, wz)) id = B.AIR;
+            b[(y * 16 + z) * 16 + x] = id;
+          }
+        }
+      }
+
+      this.ores(chunk);
+      this.plants(chunk);
+    }
+
+    ores(chunk) {
+      const b = chunk.blocks;
+      const r = CC.rng(CC.hashString(chunk.cx + ',' + chunk.cz) ^ this.seed);
+      const vein = (id, count, size, maxY) => {
+        for (let n = 0; n < count; n++) {
+          let x = r() * 16, y = 4 + r() * (maxY - 4), z = r() * 16;
+          for (let k = 0; k < size; k++) {
+            const xi = x | 0, yi = y | 0, zi = z | 0;
+            if (xi >= 0 && xi < 16 && zi >= 0 && zi < 16 && yi > 0 && yi < H) {
+              const i = (yi * 16 + zi) * 16 + xi;
+              if (b[i] === B.STONE) b[i] = id;
+            }
+            x += r() * 2 - 1; y += r() * 2 - 1; z += r() * 2 - 1;
+          }
+        }
+      };
+      vein(B.COAL_ORE, 14, 9, 95);
+      vein(B.IRON_ORE, 10, 7, 60);
+      vein(B.GOLD_ORE, 3, 6, 30);
+      vein(B.CRYSTAL_ORE, 2, 5, 16);
+    }
+
+    plants(chunk) {
+      const b = chunk.blocks, ox = chunk.cx * 16, oz = chunk.cz * 16, seed = this.seed;
+      const put = (x, y, z, id, soft) => {
+        if (x < 0 || x > 15 || z < 0 || z > 15 || y < 1 || y >= H) return;
+        const i = (y * 16 + z) * 16 + x;
+        if (b[i] === B.AIR || (!soft && !CC.OPAQUE[b[i]])) b[i] = id;
+      };
+      for (let lz = -2; lz < 18; lz++) {
+        for (let lx = -2; lx < 18; lx++) {
+          const h = this.hs[(lz + 2) * 20 + lx + 2], biome = this.bs[(lz + 2) * 20 + lx + 2];
+          if (h <= SEA + 1 || h > 86) continue;
+          const wx = ox + lx, wz = oz + lz;
+          const r = CC.hash2(wx, wz, seed + 5);
+          const density = biome === BIOME.FOREST ? 0.034 : biome === BIOME.SNOW ? 0.012 : biome === BIOME.DESERT ? 0.004 : 0.003;
+          const inside = lx >= 0 && lx < 16 && lz >= 0 && lz < 16;
+          if (r < density) {
+            if (this.isCave(wx, h, wz)) continue;            // the ground here was carved away
+            const r2 = CC.hash2(wx, wz, seed + 7);
+            if (biome === BIOME.DESERT) {
+              for (let k = 1; k <= 1 + ((r2 * 3) | 0); k++) put(lx, h + k, lz, B.CACTUS);
+            } else if (biome === BIOME.SNOW) {
+              const th = 7 + ((r2 * 3) | 0), tip = h + th + 1;
+              for (let y = h + 3; y <= tip; y++) {
+                const k = tip - y, rad = k === 0 ? 0 : (k % 2 ? 1 : 2);
+                for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+                  if (Math.abs(dx) + Math.abs(dz) <= (rad === 2 ? 3 : 1)) put(lx + dx, y, lz + dz, B.PINE_LEAVES, true);
+                }
+              }
+              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.LOG);
+            } else if (biome === BIOME.FOREST && CC.hash2(wx, wz, seed + 6) < 0.25) {
+              const th = 6 + ((r2 * 3) | 0), cy = h + th - 1;
+              for (let dy = -3; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dz * dz + dy * dy * 0.7 <= 4.6) put(lx + dx, cy + dy, lz + dz, B.PALE_LEAVES, true);
+              }
+              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.PALE_LOG);
+            } else {
+              const th = 4 + ((r2 * 3) | 0), cy = h + th, rr = 5.5 + r2 * 2.5;
+              for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dz * dz + dy * dy * 1.6 <= rr) put(lx + dx, cy + dy, lz + dz, B.LEAVES, true);
+              }
+              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.LOG);
+            }
+          } else if (inside && b[(h * 16 + lz) * 16 + lx] === B.GRASS) {
+            const r3 = CC.hash2(wx, wz, seed + 9);
+            if (r3 < 0.1) put(lx, h + 1, lz, B.TALLGRASS, true);
+            else if (r3 < 0.113) put(lx, h + 1, lz, B.FLOWER_RED, true);
+            else if (r3 < 0.126) put(lx, h + 1, lz, B.FLOWER_YELLOW, true);
+          }
+        }
+      }
+    }
+  };
+
+  // --------------------------------------------------------------- world ---
+  CC.World = class {
+    // edits: Map(chunkKey -> Map(blockIndex -> id)) - every change the player made.
+    constructor(seed, edits) {
+      this.seed = seed;
+      this.gen = new CC.Generator(seed);
+      this.chunks = new Map();
+      this.edits = edits || new Map();
+      this.urgent = [];        // chunks to re-mesh right away after an edit
+      this.changed = false;    // something needs saving
+      this.offsets = [];
+      this.offsetsR = -1;
+      this.frame = 0;
+    }
+
+    chunk(cx, cz) { return this.chunks.get(CC.chunkKey(cx, cz)); }
+
+    get(x, y, z) {
+      if (y < 0 || y >= H) return 0;
+      const c = this.chunks.get(CC.chunkKey(x >> 4, z >> 4));
+      return c ? c.blocks[(y * 16 + (z & 15)) * 16 + (x & 15)] : 0;
+    }
+
+    set(x, y, z, id) {
+      if (y < 0 || y >= H) return;
+      const cx = x >> 4, cz = z >> 4, key = CC.chunkKey(cx, cz);
+      const c = this.chunks.get(key);
+      if (!c) return;
+      const lx = x & 15, lz = z & 15, i = (y * 16 + lz) * 16 + lx;
+      if (c.blocks[i] === id) return;
+      c.blocks[i] = id;
+      if (y > c.maxY) c.maxY = y;
+      let e = this.edits.get(key);
+      if (!e) this.edits.set(key, e = new Map());
+      e.set(i, id);
+      this.changed = true;
+      // Light can travel 15 blocks, so every neighbour may need a new mesh.
+      // Chunks touching the edited block are redone immediately.
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const n = this.chunk(cx + dx, cz + dz);
+          if (!n) continue;
+          n.dirty = true;
+          const nearX = dx === 0 || (dx < 0 ? lx === 0 : lx === 15);
+          const nearZ = dz === 0 || (dz < 0 ? lz === 0 : lz === 15);
+          if (nearX && nearZ && !this.urgent.includes(n)) this.urgent.push(n);
+        }
+      }
+    }
+
+    generateChunk(cx, cz) {
+      const c = new CC.Chunk(cx, cz);
+      this.gen.generate(c);
+      const e = this.edits.get(CC.chunkKey(cx, cz));
+      if (e) for (const [i, id] of e) c.blocks[i] = id;
+      let y = H - 1;
+      scan: for (; y > 0; y--) {
+        for (let i = y * 256, end = i + 256; i < end; i++) if (c.blocks[i]) break scan;
+      }
+      c.maxY = y;
+      this.chunks.set(CC.chunkKey(cx, cz), c);
+      return c;
+    }
+
+    ready(c) {   // a chunk can be meshed once all 8 neighbours exist
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!this.chunk(c.cx + dx, c.cz + dz)) return false;
+      }
+      return true;
+    }
+
+    // Highest solid block in a column (for spawning).
+    surface(x, z) {
+      for (let y = H - 1; y > 0; y--) if (CC.SOLID[this.get(x, y, z)]) return y;
+      return 0;
+    }
+
+    // Load, mesh and unload chunks around the player. Called every frame with a
+    // time budget so the game never freezes while terrain streams in.
+    update(px, pz, radius, mesher, renderer, budgetMs) {
+      const t0 = performance.now();
+      const pcx = Math.floor(px / 16), pcz = Math.floor(pz / 16);
+      if (this.offsetsR !== radius) {
+        this.offsetsR = radius;
+        this.offsets = [];
+        const g = radius + 2;
+        for (let dz = -g; dz <= g; dz++) for (let dx = -g; dx <= g; dx++) {
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= (radius + 2) * (radius + 2)) this.offsets.push({ dx, dz, d2 });
+        }
+        this.offsets.sort((a, b) => a.d2 - b.d2);
+      }
+      for (const c of this.urgent) if (c.dirty && this.ready(c)) mesher.build(this, c, renderer);
+      this.urgent.length = 0;
+
+      const meshR2 = (radius + 0.5) * (radius + 0.5);
+      let pending = 0;
+      for (const o of this.offsets) {
+        const cx = pcx + o.dx, cz = pcz + o.dz;
+        let c = this.chunk(cx, cz);
+        const needsMesh = c && c.dirty && o.d2 <= meshR2;
+        if (c && !needsMesh) continue;
+        pending++;
+        if (performance.now() - t0 > budgetMs) continue;
+        if (!c) this.generateChunk(cx, cz);
+        else if (this.ready(c)) mesher.build(this, c, renderer);
+      }
+      this.pending = pending;
+
+      if (++this.frame % 90 === 0) {
+        for (const [key, c] of this.chunks) {
+          if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > radius + 3) {
+            renderer.free(c);
+            this.chunks.delete(key);
+          }
+        }
+      }
+    }
+
+    dispose(renderer) {
+      for (const c of this.chunks.values()) renderer.free(c);
+      this.chunks.clear();
+    }
+  };
+})();

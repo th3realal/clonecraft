@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloneCraft</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="underwater"></div>
+    <div id="crosshair"></div>
+    <pre id="debug" class="hidden"></pre>
+    <div id="toast"></div>
+    <div id="bottom">
+      <div id="itemname"></div>
+      <div id="hearts"></div>
+      <div id="hotbar"></div>
+    </div>
+  </div>
+
+  <div id="title" class="screen">
+    <h1 class="logo">CloneCraft</h1>
+    <p class="tag">an open voxel sandbox</p>
+    <div class="menu">
+      <button id="btn-continue">Continue World</button>
+      <button id="btn-new">New World</button>
+      <button id="btn-controls">Controls</button>
+    </div>
+    <p class="foot">Built by the AI Club</p>
+  </div>
+
+  <div id="newworld" class="screen hidden">
+    <h2>New World</h2>
+    <div class="menu">
+      <label>Seed (leave blank for a random world)
+        <input id="seed" type="text" maxlength="32" placeholder="random" autocomplete="off">
+      </label>
+      <div class="row">
+        <button id="mode-creative" class="choice on">Creative</button>
+        <button id="mode-survival" class="choice">Survival</button>
+      </div>
+      <p id="mode-help" class="help"></p>
+      <p id="overwrite" class="help warn hidden">Creating a new world replaces your saved world.</p>
+      <button id="btn-create">Create World</button>
+      <button class="back">Back</button>
+    </div>
+  </div>
+
+  <div id="controls" class="screen hidden">
+    <h2>Controls</h2>
+    <table class="keys">
+      <tr><td>W A S D</td><td>Move</td></tr>
+      <tr><td>Mouse</td><td>Look around</td></tr>
+      <tr><td>Space</td><td>Jump / swim up / fly up</td></tr>
+      <tr><td>Shift</td><td>Sneak / fly down</td></tr>
+      <tr><td>Double-tap W, or hold Q</td><td>Sprint</td></tr>
+      <tr><td>Double-tap Space</td><td>Toggle flying (Creative)</td></tr>
+      <tr><td>Left click</td><td>Break block</td></tr>
+      <tr><td>Right click</td><td>Place block</td></tr>
+      <tr><td>Middle click</td><td>Pick the block you are looking at</td></tr>
+      <tr><td>1-9 / Mouse wheel</td><td>Choose hotbar slot</td></tr>
+      <tr><td>E</td><td>Inventory and crafting</td></tr>
+      <tr><td>F3</td><td>Debug info</td></tr>
+      <tr><td>Esc</td><td>Pause, settings, save</td></tr>
+    </table>
+    <div class="menu"><button class="back">Back</button></div>
+  </div>
+
+  <div id="loading" class="screen hidden">
+    <h2>Generating world...</h2>
+  </div>
+
+  <div id="pause" class="screen overlay hidden">
+    <h2>Paused</h2>
+    <div class="menu">
+      <button id="btn-resume">Back to Game</button>
+      <label>Render distance: <span id="dist-v"></span> chunks
+        <input id="set-dist" type="range" min="3" max="16" step="1">
+      </label>
+      <label>Field of view: <span id="fov-v"></span>
+        <input id="set-fov" type="range" min="50" max="100" step="1">
+      </label>
+      <label>Mouse sensitivity: <span id="sens-v"></span>
+        <input id="set-sens" type="range" min="0.3" max="2.5" step="0.1">
+      </label>
+      <label class="check"><input id="set-sound" type="checkbox"> Sound effects</label>
+      <button id="btn-quit">Save and Quit to Title</button>
+    </div>
+  </div>
+
+  <div id="inventory" class="screen overlay hidden">
+    <div class="panel">
+      <h3 id="inv-title">Blocks</h3>
+      <div id="inv-grid" class="grid"></div>
+      <h3>Hotbar</h3>
+      <div id="inv-hotbar" class="grid"></div>
+      <div id="craft-wrap">
+        <h3>Crafting</h3>
+        <div id="craft"></div>
+      </div>
+      <p class="help">Press E to close</p>
+    </div>
+  </div>
+
+  <div id="dead" class="screen overlay hidden">
+    <h2>You were hurt too badly!</h2>
+    <div class="menu"><button id="btn-respawn">Respawn</button></div>
+  </div>
+
+  <div id="error" class="hidden"></div>
+
+  <script>
+    // Show any crash on screen so it is easy to report and fix.
+    window.addEventListener('error', function (e) {
+      var el = document.getElementById('error');
+      el.classList.remove('hidden');
+      el.textContent = 'CloneCraft hit an error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '');
+    });
+  </script>
+  <script src="js/core.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/mesher.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
