@@ -26,6 +26,7 @@ That's it. There is nothing to install or build.
 | Middle click | Pick the block you are looking at |
 | 1-9 / mouse wheel | Choose hotbar slot |
 | E | Inventory and crafting |
+| L | Achievements |
 | F3 | Debug info (position, FPS, biome, seed) |
 | Esc | Game menu: options, controls, save and quit |
 
@@ -35,11 +36,12 @@ Every key can be changed in **Options > Controls**.
 
 - Endless world generated from a seed: plains, forests, deserts, tundra, mountains, oceans and caves
 - Two modes: **Creative** (unlimited blocks, flight) and **Survival** (mine to collect, crafting, health and fall damage)
-- 39 block types, including ores, glass, lamps, plants and coloured cloth
+- 39 block types with 32x32 textures, including ores, glass, lamps, plants and coloured cloth
+- 20 achievements that track your progress in each world
 - Smooth lighting with sunlight, lamp light and ambient occlusion
-- Day/night cycle with sun, moon, stars and drifting clouds
+- Day/night cycle with sun, moon, stars and drifting clouds; animated, reflective water
 - Falling sand and gravel, flowing water, swimming
-- Options menu: FOV, mouse sensitivity, volume, render distance, brightness, GUI scale, smooth lighting, clouds, view bobbing, fullscreen and rebindable keys
+- Options menu: FOV, mouse sensitivity, volume, render distance, brightness, GUI scale, smooth lighting, clouds, view bobbing, fullscreen, rebindable keys, and performance settings (render scale, fancy leaves)
 - Your world saves automatically in the browser (one world at a time)
 
 ## How the code is organised
@@ -62,6 +64,7 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 
 - **Add a block:** paint a tile in `js/textures.js` with `tile('name', ...)`, then add a `def(...)` line with a new id in `js/blocks.js`. It appears in the Creative inventory automatically.
 - **Add a recipe:** add a line to `CC.RECIPES` in `js/blocks.js`.
+- **Add an achievement:** add a line to `ACHIEVEMENTS` in `js/game.js`.
 - **Change the terrain:** edit `column()` in `js/world.js` (heights and biomes) or `plants()` (trees and flowers).
 - **Change the feel:** walking speed, jump strength and gravity are in `update()` in `js/player.js`.
 

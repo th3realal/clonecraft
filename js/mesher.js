@@ -15,7 +15,7 @@
   SKY.fill(15, A * (H + 1));                    // above the world: open sky
   const QMASK = (1 << 21) - 1;
   const Q = new Int32Array(QMASK + 1);
-  const { OPAQUE, ATTEN, EMIT, SHAPE, BLEND, CULLSELF, TEX_TOP, TEX_BOT, TEX_SIDE } = CC;
+  const { OPAQUE, ATTEN, EMIT, SHAPE, BLEND, CULLSELF, LEAF, TEX_TOP, TEX_BOT, TEX_SIDE } = CC;
 
   // ---- face tables ----
   // Each face: outward normal and its 4 corners (bottom-left, bottom-right,
@@ -141,6 +141,7 @@
   }
 
   CC.smoothLight = true;   // Options > Video > Smooth Lighting
+  CC.fastLeaves = false;   // Options > Video > Fancy Leaves (off = hide faces between leaves)
 
   CC.mesher = {
     // Build (or rebuild) the mesh for one chunk and hand it to the renderer.
@@ -159,7 +160,7 @@
             const shape = SHAPE[id];
 
             if (shape === 1) {                  // plants: two crossed quads
-              if (on + 16 > ob.length) ob = grow(ob);
+              if (on + 32 > ob.length) ob = grow(ob);
               const s = SKY[i] * 4, l = Math.max(BLK[i], EMIT[id]) * 4, tex = TEX_SIDE[id];
               const X = x * 16, Y = y * 16, Z = z * 16;
               for (let q = 0; q < 2; q++) {
@@ -168,11 +169,16 @@
                 ob[on++] = CC.packA(X + 16, Y, z1, 0); ob[on++] = CC.packB(16, 16, tex, s, l, 3);
                 ob[on++] = CC.packA(X + 16, Y + 16, z1, 0); ob[on++] = CC.packB(16, 0, tex, s, l, 3);
                 ob[on++] = CC.packA(X, Y + 16, z0, 0); ob[on++] = CC.packB(0, 0, tex, s, l, 3);
+                // ...and the same quad facing the other way, so it shows from both sides
+                ob[on++] = CC.packA(X, Y + 16, z0, 0); ob[on++] = CC.packB(0, 0, tex, s, l, 3);
+                ob[on++] = CC.packA(X + 16, Y + 16, z1, 0); ob[on++] = CC.packB(16, 0, tex, s, l, 3);
+                ob[on++] = CC.packA(X + 16, Y, z1, 0); ob[on++] = CC.packB(16, 16, tex, s, l, 3);
+                ob[on++] = CC.packA(X, Y, z0, 0); ob[on++] = CC.packB(0, 16, tex, s, l, 3);
               }
               continue;
             }
 
-            const blend = BLEND[id], cull = CULLSELF[id], glow = EMIT[id] * 4;
+            const blend = BLEND[id], cull = CULLSELF[id] || (CC.fastLeaves && LEAF[id]), glow = EMIT[id] * 4;
             const lowered = shape === 2 && R[i + A] !== id ? 2 : 0;   // water surface sits a little low
             for (let f = 0; f < 6; f++) {
               const nb = i + nOff[f], nid = R[nb];

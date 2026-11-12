@@ -14,6 +14,7 @@
   CC.CULLSELF = new Uint8Array(N);       // hide faces between two of the same block
   CC.FALLS = new Uint8Array(N);          // drops when nothing is underneath
   CC.REPLACEABLE = new Uint8Array(N);    // can be built over (air, water, plants)
+  CC.LEAF = new Uint8Array(N);           // tree foliage (drawn solid when Fancy Leaves is off)
   CC.TEX_TOP = new Uint8Array(N);
   CC.TEX_BOT = new Uint8Array(N);
   CC.TEX_SIDE = new Uint8Array(N);
@@ -39,6 +40,7 @@
     CC.BLEND[id] = +!!o.blend;
     CC.CULLSELF[id] = +!!o.cullSelf;
     CC.FALLS[id] = +!!o.falls;
+    CC.LEAF[id] = +!!o.leaf;
     CC.REPLACEABLE[id] = +(o.shape === 1 || o.shape === 2);
     CC.HARD[id] = o.hard !== undefined ? o.hard : 1;
     CC.DROP[id] = o.drop !== undefined ? o.drop : id;
@@ -50,7 +52,7 @@
   CC.REPLACEABLE[0] = 1;
 
   const plant = { shape: 1, hard: 0.05 };
-  const leaf = { opaque: false, atten: 1, hard: 0.25 };
+  const leaf = { opaque: false, atten: 1, hard: 0.25, leaf: true };
 
   def(1, 'GRASS', 'Grass', ['grass_top', 'dirt', 'grass_side'], { hard: 0.6, drop: 2 });
   def(2, 'DIRT', 'Dirt', 'dirt', { hard: 0.5 });

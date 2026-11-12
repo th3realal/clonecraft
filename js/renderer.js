@@ -1,6 +1,7 @@
 'use strict';
-// WebGL2 renderer: sky, terrain chunks, clouds, water, and the block highlight.
-// Everything is drawn relative to the camera so far-away coordinates stay precise.
+// WebGL2 renderer: sky, terrain chunks, clouds, water, the block highlight and
+// the block held in the player's hand. Everything is drawn relative to the
+// camera so far-away coordinates stay precise.
 (function () {
   const TERRAIN_VS = `#version 300 es
 precision highp float; precision highp int;
@@ -8,33 +9,52 @@ layout(location=0) in uint aA;
 layout(location=1) in uint aB;
 uniform mat4 uMVP;
 uniform vec3 uOrigin;
-out vec3 vUV; out vec2 vLight; out float vShade; out float vDist;
+uniform float uTime, uWaterLayer;
+out vec3 vUV; out vec2 vLight; out float vShade; out vec3 vPos; out float vWater;
 const float SHADE[4] = float[4](1.0, 0.8, 0.65, 0.5);
 void main() {
-  vec3 p = vec3(float(aA & 511u), float((aA >> 9u) & 4095u), float((aA >> 21u) & 511u)) / 16.0 + uOrigin;
-  vUV = vec3(float(aB & 31u) / 16.0, float((aB >> 5u) & 31u) / 16.0, float((aB >> 10u) & 255u));
+  vec3 p = vec3(float(aA & 511u), float((aA >> 9u) & 4095u), float((aA >> 21u) & 511u)) / 16.0;
+  vec2 uv = vec2(float(aB & 31u), float((aB >> 5u) & 31u)) / 16.0;
+  float layer = float((aB >> 10u) & 255u);
+  vWater = layer == uWaterLayer ? 1.0 : 0.0;
+  if (vWater > 0.5) {
+    // Gentle waves on the surface. The wave repeats every 8 blocks so chunks line up.
+    if (fract(p.y) > 0.01) p.y += sin(p.x * 0.7854 + uTime * 1.4) * cos(p.z * 0.7854 + uTime * 1.1) * 0.045;
+  }
+  vUV = vec3(uv, layer);
   vLight = vec2(float((aB >> 18u) & 63u), float((aB >> 24u) & 63u)) / 60.0;
   vShade = SHADE[int((aA >> 30u) & 3u)] * (0.52 + 0.16 * float((aB >> 30u) & 3u));
-  vDist = length(p);
-  gl_Position = uMVP * vec4(p, 1.0);
+  vPos = p + uOrigin;
+  gl_Position = uMVP * vec4(vPos, 1.0);
 }`;
   const TERRAIN_FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-in vec3 vUV; in vec2 vLight; in float vShade; in float vDist;
+in vec3 vUV; in vec2 vLight; in float vShade; in vec3 vPos; in float vWater;
 uniform sampler2DArray uTex;
-uniform float uDay, uAlphaTest, uMin;
-uniform vec3 uFog;
-uniform vec2 uFogRange;
+uniform float uAlphaTest, uMin, uSpec;
+uniform vec3 uSkyColor, uFog, uGlow, uSun;
+uniform vec2 uFogRange, uLightScale;
 out vec4 o;
 void main() {
   vec4 t = texture(uTex, vUV);
   if (t.a < uAlphaTest) discard;
-  float sky = vLight.x * uDay, lamp = vLight.y;
-  float l = max(sky, lamp);
-  float bright = uMin + (1.0 - uMin) * pow(0.8, 15.0 * (1.0 - l));
-  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.88, 0.7), clamp(lamp - sky, 0.0, 1.0) * 0.7);
-  vec3 c = t.rgb * bright * vShade * warm;
-  o = vec4(mix(c, uFog, smoothstep(uFogRange.x, uFogRange.y, vDist)), t.a);
+  // Sunlight takes the colour of the sky; lamps add a warm glow on top.
+  float sky = pow(0.8, 15.0 * (1.0 - vLight.x * uLightScale.x));
+  float lamp = max(0.0, pow(0.8, 15.0 * (1.0 - vLight.y * uLightScale.y)) - 0.036);
+  vec3 light = min(max(uSkyColor * sky, vec3(uMin)) + vec3(1.0, 0.8, 0.55) * lamp, vec3(1.15));
+  vec3 c = t.rgb * light * vShade;
+  float dist = length(vPos), a = t.a;
+  vec3 dir = vPos / max(dist, 0.001);
+  if (vWater > 0.5) {
+    // Water reflects more sky at shallow angles and glints under the sun.
+    float fres = pow(1.0 - abs(dir.y), 3.0);
+    c = mix(c, uFog * 0.92, fres * 0.6);
+    c += vec3(1.0, 0.95, 0.8) * pow(max(dot(reflect(dir, vec3(0.0, 1.0, 0.0)), uSun), 0.0), 180.0) * uSpec;
+    a = mix(0.6, 0.93, fres);
+  }
+  c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.1);
+  vec3 fog = uFog + uGlow * pow(max(dot(dir, uSun), 0.0), 8.0);
+  o = vec4(mix(c, fog, smoothstep(uFogRange.x, uFogRange.y, dist)), a);
 }`;
   const SKY_VS = `#version 300 es
 out vec2 vNdc;
@@ -48,7 +68,7 @@ precision highp float;
 in vec2 vNdc;
 uniform mat3 uCam;
 uniform vec2 uTan;
-uniform vec3 uTop, uHorizon, uSun;
+uniform vec3 uTop, uHorizon, uSun, uGlow;
 uniform float uNight;
 out vec4 o;
 void main() {
@@ -57,7 +77,8 @@ void main() {
   vec3 c = mix(uHorizon, uTop, pow(h, 0.45));
   if (d.y < 0.0) c = mix(uHorizon, uHorizon * 0.55, clamp(-d.y * 3.0, 0.0, 1.0));
   float s = dot(d, uSun);
-  c += vec3(1.0, 0.8, 0.5) * pow(max(s, 0.0), 32.0) * 0.3 * (1.0 - uNight);
+  c += uGlow * pow(max(s, 0.0), 8.0) * (1.0 - 0.7 * h);
+  c += vec3(1.0, 0.8, 0.5) * pow(max(s, 0.0), 48.0) * 0.35 * (1.0 - uNight);
   c = mix(c, vec3(1.0, 0.96, 0.82), smoothstep(0.9982, 0.9988, s));
   float m = dot(d, -uSun);
   c = mix(c, vec3(0.84, 0.87, 0.94), smoothstep(0.9990, 0.9993, m));
@@ -97,7 +118,7 @@ void main() {
   float n = vnoise(cell / 7.0) * 0.65 + vnoise(cell / 2.5) * 0.35;
   float a = step(0.57, n) * (1.0 - smoothstep(260.0, 620.0, length(vOff)));
   if (a < 0.01) discard;
-  o = vec4(uColor, a * 0.85);
+  o = vec4(uColor * (0.9 + 0.1 * smoothstep(0.57, 0.7, n)), a * 0.85);
 }`;
   const LINE_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
@@ -107,15 +128,16 @@ void main() { gl_Position = uMVP * vec4(aPos * 1.006 - 0.003 + uOrigin, 1.0); }`
   const LINE_FS = `#version 300 es
 precision mediump float;
 out vec4 o;
-void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
+void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
 
   CC.Renderer = class {
     constructor(canvas) {
       this.canvas = canvas;
       const gl = this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('This browser does not support WebGL2, which CloneCraft needs.');
-      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uOrigin', 'uTex', 'uDay', 'uAlphaTest', 'uFog', 'uFogRange', 'uMin']);
-      this.sky = this.program(SKY_VS, SKY_FS, ['uCam', 'uTan', 'uTop', 'uHorizon', 'uSun', 'uNight']);
+      this.terrain = this.program(TERRAIN_VS, TERRAIN_FS, ['uMVP', 'uOrigin', 'uTex', 'uTime', 'uWaterLayer', 'uAlphaTest', 'uMin', 'uSpec',
+        'uSkyColor', 'uFog', 'uGlow', 'uSun', 'uFogRange', 'uLightScale']);
+      this.sky = this.program(SKY_VS, SKY_FS, ['uCam', 'uTan', 'uTop', 'uHorizon', 'uSun', 'uGlow', 'uNight']);
       this.cloud = this.program(CLOUD_VS, CLOUD_FS, ['uMVP', 'uY', 'uCam', 'uColor', 'uTime']);
       this.line = this.program(LINE_VS, LINE_FS, ['uMVP', 'uOrigin']);
       this.emptyVao = gl.createVertexArray();
@@ -123,6 +145,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       this.iboQuads = 0;
       this.visible = [];
       this.drawn = 0;
+      this.scale = 1;            // Options > Video > Render Scale
+      this.handMeshes = new Map();
 
       // All block textures live in one texture array: one layer per tile.
       const S = CC.TILE_SIZE;
@@ -130,11 +154,14 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
       gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, S, S, CC.tileCount, 0, gl.RGBA, gl.UNSIGNED_BYTE, CC.tilePixels());
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      // Crisp pixels up close, smooth and shimmer-free in the distance.
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 2);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
 
       // Wireframe cube for the block the player is pointing at.
       const e = [];
@@ -150,15 +177,39 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
 
       // One cube mesh per break-animation stage.
       this.cracks = [];
-      for (let s = 0; s < 5; s++) {
-        const v = new Uint32Array(6 * 4 * 2);
+      for (let s = 0; s < 5; s++) this.cracks.push(this.cubeMesh(() => CC.TILE['crack' + s], 60, 60));
+    }
+
+    // A single unit cube in the terrain vertex format. tex(face) picks each face's tile.
+    cubeMesh(tex, sky, lamp) {
+      const v = new Uint32Array(6 * 4 * 2);
+      let n = 0;
+      CC.FACES.forEach((f, fi) => f.c.forEach((c, k) => {
+        v[n++] = CC.packA(c[0] * 16, c[1] * 16, c[2] * 16, f.shade);
+        v[n++] = CC.packB(k === 1 || k === 2 ? 16 : 0, k < 2 ? 16 : 0, tex(fi), sky, lamp, 3);
+      }));
+      return this.makeMesh(v, n);
+    }
+
+    // The little block shown in the player's hand (cached per block type).
+    handMesh(id) {
+      let m = this.handMeshes.get(id);
+      if (m) return m;
+      const lamp = CC.EMIT[id] * 4;
+      if (CC.SHAPE[id] === 1) {                  // plants: one flat card, visible from both sides
+        const t = CC.TEX_SIDE[id], v = new Uint32Array(16);
+        const quad = [[0, 0, 0, 16], [16, 0, 16, 16], [16, 16, 16, 0], [0, 16, 0, 0]];
         let n = 0;
-        CC.FACES.forEach(f => f.c.forEach((c, k) => {
-          v[n++] = CC.packA(c[0] * 16, c[1] * 16, c[2] * 16, 0);
-          v[n++] = CC.packB(k === 1 || k === 2 ? 16 : 0, k < 2 ? 16 : 0, CC.TILE['crack' + s], 60, 60, 3);
-        }));
-        this.cracks.push(this.makeMesh(v, n));
+        for (const order of [[0, 1, 2, 3], [3, 2, 1, 0]]) for (const k of order) {
+          v[n++] = CC.packA(quad[k][0], quad[k][1], 8, 0);
+          v[n++] = CC.packB(quad[k][2], quad[k][3], t, 60, lamp, 3);
+        }
+        m = this.makeMesh(v, n);
+      } else {
+        m = this.cubeMesh(f => f === 2 ? CC.TEX_TOP[id] : f === 3 ? CC.TEX_BOT[id] : CC.TEX_SIDE[id], 60, lamp);
       }
+      this.handMeshes.set(id, m);
+      return m;
     }
 
     program(vs, fs, uniforms) {
@@ -226,14 +277,15 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
     }
 
     resize() {
-      const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2) * this.scale;
       const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     }
 
     // cam: {x,y,z,yaw,pitch,fov}   env: colours, fog and time (built in game.js)
     // target: {x,y,z} of the highlighted block or null   crack: -1 or stage 0-4
-    render(world, cam, env, target, crack) {
+    // hand: null or {id, swing 0-1, bob, light 0-1} for the block held in view
+    render(world, cam, env, target, crack, hand) {
       const gl = this.gl, M = CC.mat4;
       this.resize();
       const w = this.canvas.width, h = this.canvas.height;
@@ -252,6 +304,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       gl.uniform3fv(this.sky.u.uTop, env.skyTop);
       gl.uniform3fv(this.sky.u.uHorizon, env.fog);
       gl.uniform3fv(this.sky.u.uSun, env.sun);
+      gl.uniform3fv(this.sky.u.uGlow, env.glow);
       gl.uniform1f(this.sky.u.uNight, env.night);
       gl.bindVertexArray(this.emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -279,15 +332,22 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       vis.sort((a, b) => a.dist - b.dist);
       this.drawn = vis.length;
 
-      // --- solid terrain, near to far ---
+      // --- solid terrain, near to far. Back faces are skipped (never visible). ---
       const T = this.terrain;
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
       gl.useProgram(T.p);
       gl.uniformMatrix4fv(T.u.uMVP, false, mvp32);
       gl.uniform1i(T.u.uTex, 0);
-      gl.uniform1f(T.u.uDay, env.day);
+      gl.uniform1f(T.u.uTime, env.seconds % 3600);
+      gl.uniform1f(T.u.uWaterLayer, CC.TILE.water);
+      gl.uniform3fv(T.u.uSkyColor, env.skyColor);
       gl.uniform3fv(T.u.uFog, env.fog);
+      gl.uniform3fv(T.u.uGlow, env.underwater ? [0, 0, 0] : env.glow);
+      gl.uniform3fv(T.u.uSun, env.sun);
+      gl.uniform1f(T.u.uSpec, env.spec);
       gl.uniform2f(T.u.uFogRange, env.fogNear, env.fogFar);
+      gl.uniform2f(T.u.uLightScale, 1, 1);
       gl.uniform1f(T.u.uAlphaTest, 0.35);
       gl.uniform1f(T.u.uMin, env.minLight);
       gl.activeTexture(gl.TEXTURE0);
@@ -300,6 +360,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       }
 
       // --- clouds ---
+      gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       if (!env.underwater && env.clouds) {
@@ -313,7 +374,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      // --- water and ice, far to near ---
+      // --- water and ice, far to near (both sides drawn so it shows from below) ---
       gl.depthMask(true);
       gl.useProgram(T.p);
       gl.uniform1f(T.u.uAlphaTest, 0.01);
@@ -326,26 +387,51 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.75); }`;
       }
 
       // --- highlighted block + break animation ---
+      gl.uniform2f(T.u.uFogRange, 1e6, 2e6);
+      gl.uniform1f(T.u.uWaterLayer, -1);
       if (target) {
         const tx = target.x - cam.x, ty = target.y - cam.y, tz = target.z - cam.z;
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(-1, -2);
         if (crack >= 0) {
-          gl.uniform1f(T.u.uDay, 1);
-          gl.uniform2f(T.u.uFogRange, 1e6, 2e6);
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(-1, -2);
+          gl.uniform3f(T.u.uSkyColor, 1, 1, 1);
           gl.uniform3f(T.u.uOrigin, tx, ty, tz);
           gl.bindVertexArray(this.cracks[Math.min(4, crack)].vao);
           gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_INT, 0);
+          gl.disable(gl.POLYGON_OFFSET_FILL);
         }
-        gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.useProgram(this.line.p);
         gl.uniformMatrix4fv(this.line.u.uMVP, false, mvp32);
         gl.uniform3f(this.line.u.uOrigin, tx, ty, tz);
         gl.bindVertexArray(this.lineVao);
         gl.drawArrays(gl.LINES, 0, 24);
       }
+
+      // --- the block in the player's hand, drawn on top of the world ---
+      if (hand) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.CULL_FACE);
+        const s = hand.swing, plant = CC.SHAPE[hand.id] === 1;
+        let m = M.perspective(1.05, w / h, 0.05, 10);
+        m = M.mul(m, M.translate(0.62, -0.58 + hand.bob - Math.sin(s * Math.PI) * 0.12, -1.25 - Math.sin(s * Math.PI) * 0.25));
+        m = M.mul(m, M.rotY(plant ? 0.25 : 0.72));
+        m = M.mul(m, M.rotX(-0.12 - Math.sin(s * Math.PI) * 0.7));
+        m = M.mul(m, M.scale(0.42));
+        m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
+        gl.useProgram(T.p);
+        gl.uniformMatrix4fv(T.u.uMVP, false, new Float32Array(m));
+        gl.uniform3f(T.u.uOrigin, 0, 0, 0);
+        gl.uniform3fv(T.u.uSkyColor, env.skyColor);
+        gl.uniform2f(T.u.uLightScale, hand.light, 1);
+        gl.uniform1f(T.u.uAlphaTest, 0.35);
+        const mesh = this.handMesh(hand.id);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+      }
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
     }
   };
 })();

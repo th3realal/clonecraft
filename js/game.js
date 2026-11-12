@@ -22,7 +22,7 @@
   let waterQ = [], waterBudget = 0, waterTimer = 0;
   let sprintTap = 0, sprintHeld = false, jumpTap = 0;
   let saveTimer = 0, regenTimer = 0, fov = 70, heldSlot = -1;
-  let bobPhase = 0, bobAmount = 0;
+  let bobPhase = 0, bobAmount = 0, swing = 0, openSky = 1, menuFrame = 0;
   let debugOn = false, debugTimer = 0, fps = 0, frames = 0, last = 0;
   const menuCam = { x: 0, y: 80, z: 0, yaw: 0 };
 
@@ -36,12 +36,12 @@
   // ------------------------------------------------------------- settings ---
   const DEFAULT_KEYS = {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space',
-    sneak: 'ShiftLeft', sprint: 'KeyQ', inventory: 'KeyE', debug: 'F3',
+    sneak: 'ShiftLeft', sprint: 'KeyQ', inventory: 'KeyE', achievements: 'KeyL', debug: 'F3',
   };
   const stored = readJSON(SETTINGS_KEY) || {};
   const settings = Object.assign({
     fov: 70, sens: 100, invertY: false, volume: 80, bob: true, dayCycle: true,
-    dist: 8, brightness: 50, gui: 'auto', smooth: true, clouds: true, showFps: false,
+    dist: 8, brightness: 50, renderScale: 100, gui: 'auto', smooth: true, fancyLeaves: true, clouds: true, showFps: false,
   }, stored);
   settings.keys = Object.assign({}, DEFAULT_KEYS, stored.keys);
   const saveSettings = () => writeJSON(SETTINGS_KEY, settings);
@@ -51,8 +51,10 @@
     const scale = { small: 0.85, normal: 1, large: 1.25 }[settings.gui] || Math.max(0.8, Math.min(1.5, window.innerHeight / 820));
     document.documentElement.style.fontSize = (16 * scale) + 'px';
     $('fps').classList.toggle('hidden', !settings.showFps);
-    if (CC.smoothLight !== settings.smooth) {
+    if (renderer) renderer.scale = settings.renderScale / 100;
+    if (CC.smoothLight !== settings.smooth || CC.fastLeaves === settings.fancyLeaves) {
       CC.smoothLight = settings.smooth;
+      CC.fastLeaves = !settings.fancyLeaves;
       if (world) for (const c of world.chunks.values()) c.dirty = true;   // re-light everything
     }
   }
@@ -70,8 +72,10 @@
     Video: [
       ['range', 'dist', 3, 16, 1, v => 'Render Distance: ' + v + ' chunks'],
       ['range', 'brightness', 0, 100, 5, v => 'Brightness: ' + (v === 0 ? 'Moody' : v === 100 ? 'Bright' : v + '%')],
+      ['range', 'renderScale', 50, 100, 10, v => 'Render Scale: ' + v + '%'],
       ['cycle', 'gui', ['auto', 'small', 'normal', 'large'], 'GUI Scale'],
       ['toggle', 'smooth', 'Smooth Lighting'],
+      ['toggle', 'fancyLeaves', 'Fancy Leaves'],
       ['toggle', 'clouds', 'Clouds'],
       ['toggle', 'showFps', 'Show FPS'],
       ['fullscreen'],
@@ -80,12 +84,12 @@
   };
   const OPTION_HELP = {
     General: 'Daylight Cycle off keeps the sun where it is.',
-    Video: 'Lower Render Distance if the game feels slow.',
+    Video: 'Game feels slow? Lower Render Distance or Render Scale, or turn off Fancy Leaves.',
     Controls: 'Click a key, then press the new one. Esc cancels.',
   };
   const ACTIONS = [
     ['forward', 'Walk Forward'], ['back', 'Walk Backward'], ['left', 'Strafe Left'], ['right', 'Strafe Right'],
-    ['jump', 'Jump / Fly Up'], ['sneak', 'Sneak / Fly Down'], ['sprint', 'Sprint'], ['inventory', 'Inventory'], ['debug', 'Debug Info'],
+    ['jump', 'Jump / Fly Up'], ['sneak', 'Sneak / Fly Down'], ['sprint', 'Sprint'], ['inventory', 'Inventory'], ['achievements', 'Achievements'], ['debug', 'Debug Info'],
   ];
   let optTab = 'General', rebinding = null;
 
@@ -208,7 +212,7 @@
       A: '01110100011000111111100011000110001', F: '11111100001000011110100001000010000',
       T: '11111001000010000100001000010000100',
     };
-    const text = 'CLONECRAFT', S = 16, depth = 6;
+    const text = 'CLONECRAFT', S = CC.TILE_SIZE, depth = 10;
     const cols = text.length * 6 - 1, c = $('logo');
     c.width = cols * S + depth; c.height = 7 * S + depth;
     const g = c.getContext('2d');
@@ -240,6 +244,86 @@
       if (h > CC.SEA + 2 && h < 70 && world.gen.biome === 1) { menuCam.x = x + 0.5; menuCam.z = z + 0.5; best = h; break; }
     }
     menuCam.y = Math.max(best, CC.SEA) + 15;
+  }
+
+  // -------------------------------------------------------- achievements ---
+  // Progress is saved with each world. Fields: mine / place / craft name a block
+  // that unlocks it; check(p) is tested twice a second; goal(s) returns 0..1.
+  const ACHIEVEMENTS = [
+    { id: 'steps', name: 'First Steps', text: 'Walk 100 blocks', icon: B.GRASS, goal: s => s.walked / 100 },
+    { id: 'wood', name: 'Timber!', text: 'Chop down a log', icon: B.LOG, mine: B.LOG },
+    { id: 'planks', name: 'Carpenter', text: 'Craft planks', icon: B.PLANKS, craft: B.PLANKS },
+    { id: 'stone', name: 'Stone Age', text: 'Mine some stone', icon: B.COBBLE, mine: B.STONE },
+    { id: 'cave', name: 'Spelunker', text: 'Go deep underground (below Y 30)', icon: B.MOSSY, check: p => p.y < 30 && !openSky },
+    { id: 'coal', name: 'Fuel Up', text: 'Mine coal ore', icon: B.COAL_ORE, mine: B.COAL_ORE },
+    { id: 'lamp', name: 'Let There Be Light', text: 'Place a lamp', icon: B.LAMP, place: B.LAMP },
+    { id: 'iron', name: 'Iron Will', text: 'Mine iron ore', icon: B.IRON_ORE, mine: B.IRON_ORE },
+    { id: 'gold', name: 'Gold Rush', text: 'Mine gold ore', icon: B.GOLD_ORE, mine: B.GOLD_ORE },
+    { id: 'crystal', name: 'Crystal Clear', text: 'Mine crystal ore', icon: B.CRYSTAL_ORE, mine: B.CRYSTAL_ORE },
+    { id: 'bedrock', name: 'Rock Bottom', text: 'Reach the bottom of the world', icon: B.BEDROCK, check: p => p.y < 4 && p.y > 0 },
+    { id: 'glass', name: 'Glazier', text: 'Craft glass', icon: B.GLASS, craft: B.GLASS },
+    { id: 'crafter', name: 'Handy', text: 'Craft 10 times', icon: B.STONEBRICK, goal: s => s.crafted / 10 },
+    { id: 'swim', name: 'Take a Dip', text: 'Go for a swim', icon: B.WATER, check: p => p.inWater && !p.flying },
+    { id: 'peak', name: 'Peak Performance', text: 'Stand above Y 100', icon: B.SNOW, check: p => p.y > 100 && p.onGround },
+    { id: 'night', name: 'Night Owl', text: 'Be out under the stars at midnight', icon: B.CLOTH_BLACK, check: () => openSky && time > 0.72 && time < 0.78 },
+    { id: 'fly', name: 'Take Flight', text: 'Fly in Creative mode', icon: B.CLOTH_WHITE, check: p => p.flying },
+    { id: 'biomes', name: 'Explorer', text: 'Visit all 4 biomes', icon: B.SAND, goal: s => s.biomes.length / 4 },
+    { id: 'build', name: 'Home Builder', text: 'Place 100 blocks', icon: B.BRICK, goal: s => s.placed / 100 },
+    { id: 'master', name: 'Master Builder', text: 'Place 1000 blocks', icon: B.CLOTH_YELLOW, goal: s => s.placed / 1000 },
+  ];
+  let done = {};                                                  // achievement id -> true
+  let stats = { walked: 0, placed: 0, crafted: 0, biomes: [] };
+  let achTimer = 0, popTimer = 0;
+
+  function award(id) {
+    if (done[id] || !player) return;
+    const a = ACHIEVEMENTS.find(x => x.id === id);
+    done[id] = true;
+    world.changed = true;
+    $('pop-icon').src = CC.icon(a.icon);
+    $('pop-name').textContent = a.name;
+    $('ach-pop').classList.add('show');
+    clearTimeout(popTimer);
+    popTimer = setTimeout(() => $('ach-pop').classList.remove('show'), 4000);
+    CC.sound('pop');
+  }
+  function checkAchievements() {
+    // Is there open sky above the player? (also dims the held block in caves)
+    let open = 1;
+    for (let y = Math.floor(player.y + 2); y < CC.HEIGHT; y++) {
+      if (CC.OPAQUE[world.get(Math.floor(player.x), y, Math.floor(player.z))]) { open = 0; break; }
+    }
+    openSky = open;
+    world.gen.column(Math.floor(player.x), Math.floor(player.z));
+    if (!stats.biomes.includes(world.gen.biome)) stats.biomes.push(world.gen.biome);
+    for (const a of ACHIEVEMENTS) {
+      if (done[a.id]) continue;
+      if ((a.check && a.check(player)) || (a.goal && a.goal(stats) >= 1)) award(a.id);
+    }
+  }
+  function openAchievements() {
+    const list = $('ach-list');
+    list.innerHTML = '';
+    let n = 0;
+    for (const a of ACHIEVEMENTS) {
+      const got = !!done[a.id];
+      if (got) n++;
+      const card = el('div', 'ach' + (got ? ' got' : ''));
+      const img = el('img'); img.alt = ''; img.src = CC.icon(a.icon);
+      const body = el('div');
+      body.append(el('b', '', a.name), el('span', '', a.text));
+      if (a.goal && !got) {
+        const bar = el('div', 'bar'), fill = el('div');
+        fill.style.width = Math.min(100, a.goal(stats) * 100) + '%';
+        bar.appendChild(fill);
+        body.appendChild(bar);
+      }
+      card.append(img, body, el('i', '', got ? '✔' : ''));
+      list.appendChild(card);
+    }
+    $('ach-count').textContent = n + ' of ' + ACHIEVEMENTS.length + ' unlocked';
+    $('ach-bar').style.width = (n / ACHIEVEMENTS.length * 100) + '%';
+    openMenu('achievements');
   }
 
   // ----------------------------------------------------------- inventory ---
@@ -326,6 +410,8 @@
           for (const [id, n] of r.in) removeItem(id, n);
           addItem(r.out[0], r.out[1]);
           CC.sound('pop');
+          stats.crafted++;
+          for (const a of ACHIEVEMENTS) if (a.craft === r.out[0]) award(a.id);
           drawInventory();
         };
         craft.appendChild(btn);
@@ -346,7 +432,7 @@
       v: 1, seedText, seed: world.seed, mode, time, spawn, sel: inv.sel,
       player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying, health: player.health },
       inv: inv.slots.map(s => s ? [s.id, s.count] : 0),
-      edits,
+      done, stats, edits,
     });
     if (ok) world.changed = false; else toast('Could not save - browser storage is full');
   }
@@ -374,6 +460,8 @@
     }
     world = new CC.World(seed, edits);
     player = new CC.Player(world);
+    done = (saved && saved.done) || {};
+    stats = Object.assign({ walked: 0, placed: 0, crafted: 0, biomes: [] }, saved && saved.stats);
 
     if (saved) {
       Object.assign(player, saved.player);
@@ -478,6 +566,8 @@
     world.set(t.x, t.y, t.z, B.AIR);
     CC.sound('dig');
     if (mode === 'survival' && CC.DROP[t.id]) addItem(CC.DROP[t.id], 1);
+    swing = 1;
+    for (const a of ACHIEVEMENTS) if (a.mine === t.id) award(a.id);
     afterRemove(t.x, t.y, t.z);
   }
 
@@ -498,6 +588,9 @@
     }
     world.set(x, y, z, id);
     CC.sound('place');
+    swing = 1;
+    stats.placed++;
+    for (const a of ACHIEVEMENTS) if (a.place === id) award(a.id);
     if (mode === 'survival') {
       if (--item.count <= 0) inv.slots[inv.sel] = null;
       drawHotbar();
@@ -562,12 +655,15 @@
     const walking = player.onGround ? Math.min(1, Math.hypot(player.vx, player.vz) / 4.3) : 0;
     bobAmount += (walking - bobAmount) * Math.min(1, dt * 8);
     bobPhase += dt * 7.5 * (0.4 + walking);
+    swing = Math.max(0, swing - dt * 4);
+    if (player.onGround) stats.walked += Math.hypot(player.vx, player.vz) * dt;
+    if ((achTimer += dt) > 0.5) { achTimer = 0; checkAchievements(); }
   }
 
   const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
   // Work out sky colours and fog for the time of day, then draw the scene.
-  function draw(cam, timeOfDay, dist, underwater, highlight, crack) {
+  function draw(cam, timeOfDay, dist, underwater, highlight, crack, hand) {
     const ang = timeOfDay * Math.PI * 2, elev = Math.sin(ang);
     const dayF = CC.smooth(-0.15, 0.25, elev);
     const sunset = Math.max(0, 1 - Math.abs(elev) * 4);
@@ -582,12 +678,16 @@
       cloud: lerp3(lerp3([0.12, 0.13, 0.18], [1, 1, 1], dayF), [1, 0.7, 0.5], sunset * 0.4),
       fogNear: fogFar * 0.62, fogFar, seconds, underwater,
       clouds: settings.clouds, minLight: 0.015 + settings.brightness * 0.0013,
+      // Sunlight colour: warm white by day, orange at sunset, dim blue moonlight at night.
+      skyColor: lerp3(lerp3([0.2, 0.25, 0.4], [1, 0.98, 0.93], dayF), [1, 0.72, 0.5], sunset * 0.45 * dayF),
+      glow: lerp3([0.1 * dayF, 0.08 * dayF, 0.04 * dayF], [0.85, 0.4, 0.12], sunset * 0.8),
+      spec: dayF * 1.4,
     };
     if (underwater) {
       env.fog = [0.05 * day, 0.2 * day, 0.45 * day];
       env.fogNear = 0; env.fogFar = 28;
     }
-    renderer.render(world, cam, env, highlight, crack);
+    renderer.render(world, cam, env, highlight, crack, hand);
   }
 
   function drawDebug() {
@@ -617,12 +717,14 @@
       menuCam.yaw += dt * 0.045;
       seconds += dt;
       world.update(menuCam.x, menuCam.z, dist, CC.mesher, renderer, 6);
+      if (submenu && ++menuFrame % 3) return;     // blurred behind a menu: redraw less often
       draw({ x: menuCam.x, y: menuCam.y, z: menuCam.z, yaw: menuCam.yaw, pitch: -0.2, fov: 72 }, 0.11, dist, false, null, -1);
       return;
     }
     if (state === 'playing') step(dt);
     if (!player) return;
     world.update(player.x, player.z, settings.dist, CC.mesher, renderer, 7);
+    if (state !== 'playing' && ++menuFrame % 3) return;   // paused: the world is blurred, so redraw less often
 
     const wantFov = settings.fov + (player.sprinting && !player.flying ? 8 : 0);
     fov += (wantFov - fov) * Math.min(1, dt * 10);
@@ -635,7 +737,9 @@
     };
     $('underwater').style.display = player.headInWater ? 'block' : 'none';
     const crack = mode === 'survival' && breakProgress > 0 ? Math.floor(breakProgress * 5) : -1;
-    draw(cam, time, settings.dist, player.headInWater, state === 'playing' ? target : null, crack);
+    const held = inv.slots[inv.sel];
+    const hand = held && state !== 'dead' ? { id: held.id, swing, bob: Math.sin(bobPhase * 2) * 0.012 * bob, light: 0.45 + 0.55 * openSky } : null;
+    draw(cam, time, settings.dist, player.headInWater, state === 'playing' ? target : null, crack, hand);
 
     frames++;
     if ((debugTimer += dt) >= 0.5) {
@@ -676,6 +780,7 @@
         }
         if (code.startsWith('Digit') && code !== 'Digit0') select(Number(code[5]) - 1);
         if (code === K.inventory) { heldSlot = -1; setState('inventory'); unlock(); drawInventory(); return; }
+        if (code === K.achievements) { pause(); openAchievements(); return; }
         if (code === K.debug) { debugOn = !debugOn; $('debug').classList.toggle('hidden', !debugOn); if (debugOn) drawDebug(); }
       }
       keys[code] = true;
@@ -749,6 +854,7 @@
   $('btn-controls').onclick = $('btn-controls2').onclick = () => openOptions('Controls');
   for (const b of document.querySelectorAll('.back')) b.onclick = closeMenu;
   $('btn-resume').onclick = resume;
+  $('btn-achievements').onclick = openAchievements;
   $('btn-quit').onclick = $('btn-quit2').onclick = quitToTitle;
   $('btn-respawn').onclick = () => {
     player.x = spawn.x; player.y = spawn.y; player.z = spawn.z;
@@ -760,6 +866,7 @@
 
   // ---------------------------------------------------------------- boot ---
   renderer = new CC.Renderer(canvas);
+  CC.smoothLight = !settings.smooth;   // force applySettings to sync both lighting flags
   const css = document.documentElement.style;
   css.setProperty('--tile-stone', 'url(' + CC.tileCanvas(CC.TILE.stone).toDataURL() + ')');
   css.setProperty('--tile-dirt', 'url(' + CC.tileCanvas(CC.TILE.dirt).toDataURL() + ')');
@@ -769,5 +876,5 @@
   setState('title');
   requestAnimationFrame(frame);
   if (demo) startWorld(null, 'demo', /survival/.test(location.search) ? 'survival' : 'creative');
-  CC.debug = { tick, openOptions, setTime(t) { time = t; }, get state() { return state; }, get world() { return world; }, get player() { return player; }, inv, settings };
+  CC.debug = { tick, openOptions, openAchievements, award, get done() { return done; }, get stats() { return stats; }, setTime(t) { time = t; }, get state() { return state; }, get world() { return world; }, get player() { return player; }, inv, settings };
 })();

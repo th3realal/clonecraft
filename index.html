@@ -11,10 +11,12 @@
 
   <div id="hud" class="hidden">
     <div id="underwater"></div>
+    <div id="vignette"></div>
     <div id="crosshair"></div>
     <pre id="debug" class="hidden"></pre>
     <div id="fps" class="hidden"></div>
     <div id="toast"></div>
+    <div id="ach-pop"><img id="pop-icon" alt=""><div><small>Achievement unlocked</small><b id="pop-name"></b></div></div>
     <div id="bottom">
       <div id="itemname"></div>
       <div id="hearts"></div>
@@ -34,7 +36,7 @@
         <button id="btn-controls">Controls...</button>
       </div>
     </div>
-    <div class="corner left">CloneCraft 0.2</div>
+    <div class="corner left">CloneCraft 0.3</div>
     <div class="corner right">Built by the AI Club</div>
   </div>
 
@@ -71,6 +73,7 @@
     <h2>Game Menu</h2>
     <div class="menu">
       <button id="btn-resume">Back to Game</button>
+      <button id="btn-achievements">Achievements</button>
       <div class="row">
         <button id="btn-options2">Options...</button>
         <button id="btn-controls2">Controls...</button>
@@ -78,6 +81,14 @@
       <button id="btn-quit">Save and Quit to Title</button>
     </div>
     <p id="pause-info" class="help"></p>
+  </div>
+
+  <div id="achievements" class="screen dim hidden">
+    <h2>Achievements</h2>
+    <p id="ach-count" class="help"></p>
+    <div class="bar wide-bar"><div id="ach-bar"></div></div>
+    <div id="ach-list"></div>
+    <div class="menu narrow"><button class="back">Done</button></div>
   </div>
 
   <div id="inventory" class="screen dim hidden">
