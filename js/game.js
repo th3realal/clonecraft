@@ -17,7 +17,7 @@
   let mode = 'creative', newMode = 'creative', seedText = '';
   let time = 0.08, seconds = 0;     // time of day 0..1 (0 = sunrise) and seconds played
   let spawn = { x: 0, y: 80, z: 0 };
-  const inv = { slots: new Array(36).fill(null), sel: 0 };   // slots 0-8 are the hotbar
+  const inv = { slots: new Array(36).fill(null), sel: 0, armor: [null, null, null, null] };   // slots 0-8 are the hotbar; armor = helmet, chestplate, leggings, boots
   const keys = {};
   let mouseL = false, mouseR = false, attackQueued = false, clickCooldown = 0;
   let target = null, targetMob = null, breakProgress = 0, breakKey = '', digTimer = 0;
@@ -27,6 +27,10 @@
   let eating = 0, eatSound = 0, invuln = 0, hurtFlash = 0, deathMsg = '', hudDirty = true;
   let lastX = 0, lastZ = 0;
   let drawing = 0, shake = 0, cropTimer = 0, villageTimer = 0, lastFoe = null, lastFoeT = 0, tradingWith = null;
+  let charge = 10, blocking = false, blockT = 0, burning = 0, lavaT = 0, fireT = 0, sleeping = 0, liquidTick = 0;
+  let decayQ = [], worldSpawn = { x: 0, y: 80, z: 0 };
+  let autoScale = 1, slowTime = 0, fastTime = 0;         // automatic resolution (see tick)
+  const prof = { step: 0, terrain: 0, draw: 0, worst: 0, frame: 0, n: 0, built: 0, show: null };   // F3 profiler
   let villagesDone = new Set();     // villages whose settlers have already moved in
   let bobPhase = 0, bobAmount = 0, swing = 0, openSky = 1, menuFrame = 0;
   let debugOn = false, debugTimer = 0, fps = 0, frames = 0, last = 0;
@@ -49,7 +53,7 @@
   if (stored.keys && stored.keys.sprint === 'KeyQ') stored.keys.sprint = 'KeyR';   // Q is now "drop item"
   const settings = Object.assign({
     fov: 70, sens: 100, invertY: false, volume: 80, bob: true, dayCycle: true, difficulty: 'normal',
-    dist: 8, brightness: 50, renderScale: 100, gui: 'auto', smooth: true, fancyLeaves: true, clouds: true, showFps: false,
+    dist: 8, brightness: 50, renderScale: 100, autoRes: true, gui: 'auto', smooth: true, fancyLeaves: true, clouds: true, showFps: false,
   }, stored);
   settings.keys = Object.assign({}, DEFAULT_KEYS, stored.keys);
   const saveSettings = () => writeJSON(SETTINGS_KEY, settings);
@@ -59,7 +63,8 @@
     const scale = { small: 0.85, normal: 1, large: 1.25 }[settings.gui] || Math.max(0.8, Math.min(1.5, window.innerHeight / 820));
     document.documentElement.style.fontSize = (16 * scale) + 'px';
     $('fps').classList.toggle('hidden', !settings.showFps);
-    if (renderer) renderer.scale = settings.renderScale / 100;
+    if (!settings.autoRes) autoScale = 1;
+    if (renderer) renderer.scale = settings.renderScale / 100 * autoScale;
     if (CC.smoothLight !== settings.smooth || CC.fastLeaves === settings.fancyLeaves) {
       CC.smoothLight = settings.smooth;
       CC.fastLeaves = !settings.fancyLeaves;
@@ -83,6 +88,7 @@
       ['range', 'dist', 'Render distance', 3, 16, 1, v => v + ' chunks'],
       ['range', 'brightness', 'Brightness', 0, 100, 5, v => v === 0 ? 'Moody' : v === 100 ? 'Bright' : v + '%'],
       ['range', 'renderScale', 'Render scale', 50, 100, 10, v => v + '%'],
+      ['toggle', 'autoRes', 'Auto resolution'],
       ['cycle', 'gui', 'GUI Scale', ['auto', 'small', 'normal', 'large']],
       ['toggle', 'smooth', 'Smooth lighting'],
       ['toggle', 'fancyLeaves', 'Fancy leaves'],
@@ -94,7 +100,7 @@
   };
   const OPTION_HELP = {
     General: 'Peaceful: no monsters, hunger refills. Hard: monsters hit harder and starving can kill.',
-    Video: 'Game feels slow? Lower render distance or render scale, or turn off fancy leaves.',
+    Video: 'Auto resolution lowers sharpness when the frame rate drops. Press F3 in game to see what is slow.',
     Controls: 'Click a key, then press the new one. Esc cancels.',
   };
   const ACTIONS = [
@@ -316,6 +322,10 @@
     { id: 'trade', name: 'Fair Deal', text: 'Trade with a settler', icon: I.AMBER },
     { id: 'tame', name: 'Best Friend', text: 'Tame a wolf with a bone', icon: I.BONE },
     { id: 'breed', name: 'Family Farm', text: 'Breed two animals', icon: I.WHEAT },
+    { id: 'armor', name: 'Suit Up', text: 'Wear a full set of armour', icon: 345, check: () => inv.armor.every(s => s) },
+    { id: 'obsidian', name: 'Fire and Water', text: 'Get a block of obsidian', icon: B.OBSIDIAN, get: [B.OBSIDIAN] },
+    { id: 'sleep', name: 'Sweet Dreams', text: 'Sleep through the night in a bed', icon: B.BED },
+    { id: 'level', name: 'Seasoned', text: 'Reach experience level 10', icon: I.BONE_MEAL, check: p => p.level >= 10 },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
   ];
   const freshStats = () => ({ walked: 0, placed: 0, crafted: 0, kills: 0, biomes: [], meats: [], night: false, diedTonight: false });
@@ -398,9 +408,37 @@
   const ui = new CC.InventoryUI({
     inv, mode: () => mode, drop: throwStack, sound: CC.sound,
     changed: () => { hudDirty = true; },
-    crafted: () => { stats.crafted++; },
+    crafted: () => {
+      stats.crafted++;
+      if (ui.kind === 'furnace' && ui.tile.xp >= 1) { const n = Math.floor(ui.tile.xp); ui.tile.xp -= n; addXp(n); }   // smelting pays out experience
+    },
     traded: (m, o) => traded(m, o),
   });
+
+  // Armour: total points and toughness of what's worn, and wearing it down when hit.
+  function armorStats() {
+    let points = 0, tough = 0;
+    for (const s of inv.armor) { const a = s && CC.armorOf(s.id); if (a) { points += a.points; tough += a.tough; } }
+    return { points, tough };
+  }
+  function wearArmor(damage) {
+    if (mode !== 'survival') return;
+    const n = Math.max(1, Math.floor(damage / 4));
+    inv.armor.forEach((s, i) => {
+      const a = s && CC.armorOf(s.id);
+      if (!a) return;
+      s.dmg = (s.dmg || 0) + n;
+      if (s.dmg >= a.dur) { inv.armor[i] = null; CC.sound('tool'); toast(CC.itemName(s.id) + ' broke!'); }
+    });
+    hudDirty = true;
+  }
+  // Experience: collect orbs to fill the bar; each level needs more than the last.
+  function addXp(v) {
+    player.xp += v;
+    while (player.xp >= CC.xpForLevel(player.level)) { player.xp -= CC.xpForLevel(player.level); player.level++; if (player.level % 5 === 0) CC.sound('pop'); }
+    CC.sound('click', 0.5);
+    hudDirty = true;
+  }
 
   // Tools wear out as they're used.
   function wearTool(n) {
@@ -432,7 +470,15 @@
       e.innerHTML = ui.slotHTML(s);
     }
     const survival = mode === 'survival' && !!player;
-    const hearts = survival ? iconRow('heart', player.health, true) : '';
+    const points = survival ? armorStats().points : 0;
+    const armor = points ? iconRow('armor', points, true) : '';
+    if ($('armor').dataset.k !== armor) { $('armor').innerHTML = armor; $('armor').dataset.k = armor; }
+    $('xp').classList.toggle('hidden', !survival);
+    if (survival) {
+      $('xpfill').style.width = (player.xp / CC.xpForLevel(player.level) * 100) + '%';
+      $('xplevel').textContent = player.level || '';
+    }
+    const hearts = survival ? iconRow('heart', Math.ceil(player.health), true) : '';
     const food = survival ? iconRow('food', player.food, true) : '';
     const bubbles = survival && (player.headInWater || player.air < 15) ? iconRow('air', Math.ceil(player.air / 1.5) * 2, false) : '';
     if ($('hearts').dataset.k !== hearts) { $('hearts').innerHTML = hearts; $('hearts').dataset.k = hearts; }
@@ -456,13 +502,32 @@
   // ------------------------------------------------------------- health ---
   const CAUSES = {
     fall: 'You fell from a high place', starve: 'You starved to death', drown: 'You drowned',
-    void: 'You fell out of the world',
+    void: 'You fell out of the world', lava: 'You tried to swim in lava', fire: 'You burned to death', explosion: 'You blew up',
   };
+  // All damage to the player goes through here. Shields stop hits from the front;
+  // armour reduces hits from mobs, arrows, explosions and lava (not falls, hunger or drowning).
   function hurtPlayer(amount, cause, fromX, fromZ, attacker) {
     if (attacker) { lastFoe = attacker; lastFoeT = 8; }
     if (mode !== 'survival' || state === 'dead' || amount <= 0 || !player) return;
     const fromMob = cause.startsWith('mob:');
     if (fromMob && invuln > 0) return;
+    if (blocking && blockT > 0.25 && fromX !== undefined) {
+      const f = player.forward(), dx = fromX - player.x, dz = fromZ - player.z, l = Math.hypot(dx, dz) || 1;
+      if ((f[0] * dx + f[2] * dz) / l > 0) {              // the hit came from in front: the shield takes it
+        CC.sound('place');
+        wearTool(Math.ceil(amount));
+        invuln = 0.3;
+        player.vx -= dx / l * 2; player.vz -= dz / l * 2;
+        return;
+      }
+    }
+    if (fromMob || cause === 'explosion' || cause === 'lava') {
+      const { points, tough } = armorStats();
+      if (points) {
+        wearArmor(amount);
+        amount *= 1 - Math.min(20, Math.max(points / 5, points - 4 * amount / (tough + 8))) / 25;
+      }
+    }
     player.health = Math.max(0, player.health - amount);
     player.exh += 0.1;
     invuln = 0.5; hurtFlash = 0.45;
@@ -481,6 +546,12 @@
       if (inv.slots[i]) ents.addDrop(inv.slots[i], player.x, player.y + 1, player.z);
       inv.slots[i] = null;
     }
+    for (let i = 0; i < 4; i++) {                    // ...including the armour you're wearing
+      if (inv.armor[i]) ents.addDrop(inv.armor[i], player.x, player.y + 1, player.z);
+      inv.armor[i] = null;
+    }
+    ents.addXp(player.x, player.y + 1, player.z, Math.min(100, player.level * 7));   // and some of your experience
+    player.level = 0; player.xp = 0; burning = 0; drawing = 0; blocking = false;
     stats.diedTonight = true;
     deathMsg = msg;
     $('death-msg').textContent = msg;
@@ -518,9 +589,16 @@
       }
     } else regenTimer = Math.min(regenTimer, 4);
 
+    // Lava burns badly and sets you alight; water puts the fire out.
+    if (p.inLava) { burning = 8; if ((lavaT += dt) >= 0.5) { lavaT = 0; hurtPlayer(4, 'lava'); } } else lavaT = 0.5;
+    if (p.inWater) burning = 0;
+    if (burning > 0 && state !== 'dead') { burning -= dt; if ((fireT += dt) >= 1) { fireT = 0; hurtPlayer(1, 'fire'); } }
+    if (state === 'dead') return;
+
     if (p.headInWater) {
+      const before = Math.ceil(p.air / 1.5);
       p.air = Math.max(0, p.air - dt);
-      hudDirty = true;
+      if (Math.ceil(p.air / 1.5) !== before) hudDirty = true;
       if (p.air <= 0 && (airTimer += dt) >= 1) { airTimer = 0; hurtPlayer(2, 'drown'); }
     } else if (p.air < 15) { p.air = Math.min(15, p.air + dt * 10); hudDirty = true; }
   }
@@ -537,24 +615,33 @@
   }
 
   // -------------------------------------------------------------- saving ---
+  // Saving. The small stuff (player, inventory, mobs, chests) is written every time.
+  // Block edits are stored one chunk per entry, and only chunks that changed since the
+  // last save are rewritten, so saving stays fast however much you have built.
+  const CHUNK_PREFIX = SAVE_KEY + '.c.';
+  function savedChunkKeys() {
+    const keys = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CHUNK_PREFIX)) keys.push(k); } } catch (e) { /* storage unavailable */ }
+    return keys;
+  }
   function save() {
     if (!world || !player || demo) return;
-    const edits = {};
-    for (const [key, m] of world.edits) {
-      const a = [];
-      for (const [i, id] of m) a.push(i, id);
-      edits[key] = a;
-    }
     const p = player;
-    const ok = writeJSON(SAVE_KEY, {
-      v: 2, seedText, seed: world.seed, mode, time, spawn, sel: inv.sel,
-      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health, food: p.food, sat: p.sat, exh: p.exh, air: p.air },
+    let ok = writeJSON(SAVE_KEY, {
+      v: 3, seedText, seed: world.seed, mode, time, spawn, worldSpawn, burning, sel: inv.sel,
+      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health, food: p.food, sat: p.sat, exh: p.exh, air: p.air, level: p.level, xp: p.xp },
+      armor: inv.armor.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
       dead: state === 'dead' ? deathMsg : null,
       inv: inv.slots.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
       tiles: [...tiles], entities: ents.save(), villages: [...villagesDone],
-      done, stats, edits,
+      done, stats,
     });
-    if (ok) world.changed = false; else toast('Could not save - browser storage is full');
+    for (const key of world.dirtyEdits) {
+      const a = [];
+      for (const [i, id] of world.edits.get(key)) a.push(i, id);
+      if (!writeJSON(CHUNK_PREFIX + key, a)) ok = false;
+    }
+    if (ok) { world.dirtyEdits.clear(); world.changed = false; } else toast('Could not save - browser storage is full');
   }
 
   const nextTick = () => new Promise(r => setTimeout(r, 0));
@@ -568,18 +655,21 @@
     let seed, edits = new Map();
     if (saved) {
       seed = saved.seed; seedText = saved.seedText; mode = saved.mode;
-      for (const key in saved.edits) {
-        const a = saved.edits[key], m = new Map();
-        for (let i = 0; i < a.length; i += 2) m.set(a[i], a[i + 1]);
-        edits.set(Number(key), m);
-      }
+      const load = (key, a) => { const m = new Map(); for (let i = 0; i < a.length; i += 2) m.set(a[i], a[i + 1]); edits.set(Number(key), m); };
+      for (const key in saved.edits || {}) load(key, saved.edits[key]);                     // older saves kept every edit in one entry
+      for (const k of savedChunkKeys()) { const a = readJSON(k); if (a) load(k.slice(CHUNK_PREFIX.length), a); }
     } else {
       seedText = seedInput.trim() || String((Math.random() * 1e9) | 0);
       seed = /^-?\d+$/.test(seedText) ? Number(seedText) | 0 : CC.hashString(seedText) | 0;
       mode = chosenMode;
+      for (const k of savedChunkKeys()) localStorage.removeItem(k);                         // a new world replaces the old one
     }
     world = new CC.World(seed, edits);
+    if (saved && saved.edits) for (const key of edits.keys()) world.dirtyEdits.add(key);   // move an older save to the new layout
     player = new CC.Player(world);
+    player.level = 0; player.xp = 0;
+    inv.armor.fill(null);
+    charge = 10; blocking = false; burning = (saved && saved.burning) || 0; sleeping = 0; decayQ = [];
     ents = new CC.Entities();
     tiles = new Map(saved && saved.tiles || []);
     villagesDone = new Set(saved && saved.villages || []);
@@ -590,6 +680,8 @@
     if (saved) {
       Object.assign(player, saved.player);
       spawn = saved.spawn;
+      worldSpawn = saved.worldSpawn || saved.spawn;
+      (saved.armor || []).forEach((s, i) => { inv.armor[i] = s ? { id: s[0], count: s[1], dmg: s[2] || 0 } : null; });
       time = saved.time;
       saved.inv.forEach((s, i) => { inv.slots[i] = s ? { id: s[0], count: s[1], dmg: s[2] || 0 } : null; });
       inv.sel = saved.sel || 0;
@@ -621,6 +713,7 @@
     if (!saved) {
       player.y = world.surface(Math.floor(player.x), Math.floor(player.z)) + 1.01;
       spawn = { x: player.x, y: player.y, z: player.z };
+      worldSpawn = spawn;
     }
     player.fallPeak = player.y;
     lastX = player.x; lastZ = player.z;
@@ -648,20 +741,35 @@
   const dropAt = (stack, x, y, z) => ents.addDrop(stack, x + 0.5, y + 0.3, z + 0.5,
     (Math.random() - 0.5) * 2, 2.5, (Math.random() - 0.5) * 2, 0.5);
 
-  // Called after a block is removed: things resting on it react.
+  const SIX = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+  const isLiquid = id => id === B.WATER || id === B.LAVA;
+
+  // Called after a block is removed: anything hanging on it pops off, sand falls, liquids pour in.
   function afterRemove(x, y, z) {
-    const up = world.get(x, y + 1, z);
-    if (CC.NEEDS_FLOOR[up]) {                                      // plants and torches need ground
-      world.set(x, y + 1, z, B.AIR);
-      if (mode === 'survival') for (const [id, n] of CC.blockDrops(up, 0, Math.random)) dropAt({ id, count: n, dmg: 0 }, x, y + 1, z);
-    } else if (CC.FALLS[up]) settle(x, y + 1, z);                  // sand and gravel fall
-    for (const [dx, dy, dz] of NEIGHBOURS) {                       // water pours into the gap
-      if (world.get(x + dx, y + dy, z + dz) === B.WATER && world.get(x, y, z) === B.AIR) {
-        world.set(x, y, z, B.WATER);
+    for (const [dx, dy, dz] of SIX) {
+      const nx = x + dx, ny = y + dy, nz = z + dz, id = world.get(nx, ny, nz), sup = CC.SUPPORT[id];
+      if (sup && nx + sup[0] === x && ny + sup[1] === y && nz + sup[2] === z) popBlock(nx, ny, nz, id);
+    }
+    if (CC.FALLS[world.get(x, y + 1, z)]) settle(x, y + 1, z);         // sand and gravel fall
+    for (const [dx, dy, dz] of NEIGHBOURS) {
+      const n = world.get(x + dx, y + dy, z + dz);
+      if (isLiquid(n) && world.get(x, y, z) === B.AIR) {
+        world.set(x, y, z, n);
         waterQ.push([x, y, z]);
-        waterBudget = 48;
+        waterBudget = n === B.LAVA ? 12 : 48;
+        liquidContact(x, y, z);
       }
     }
+  }
+  // A torch, plant, ladder or door lost what it was attached to.
+  function popBlock(x, y, z, id) {
+    world.set(x, y, z, B.AIR);
+    if (CC.DOOR[id] && CC.DOOR[world.get(x, y + 1, z)]) world.set(x, y + 1, z, B.AIR);
+    if (mode === 'survival') {
+      const drops = CC.DOOR[id] ? [[B.DOOR, 1]] : CC.blockDrops(id, 0, Math.random);
+      for (const [d, n] of drops) dropAt({ id: d, count: n, dmg: 0 }, x, y, z);
+    }
+    afterRemove(x, y, z);
   }
   function settle(x, y, z) {
     const id = world.get(x, y, z);
@@ -673,25 +781,83 @@
     world.set(x, ny, z, id);
     afterRemove(x, y, z);
   }
-  // Simple water: it falls straight down, and spreads sideways when it lands.
+  // Where water meets lava, the lava hardens into obsidian.
+  function liquidContact(x, y, z) {
+    const id = world.get(x, y, z);
+    if (!isLiquid(id)) return;
+    const harden = (hx, hy, hz) => { world.set(hx, hy, hz, B.OBSIDIAN); CC.sound('fizz', 0.6); ents.particles('smoke', hx + 0.5, hy + 1, hz + 0.5, 6, 0.8); };
+    for (const [dx, dy, dz] of SIX) {
+      const n = world.get(x + dx, y + dy, z + dz);
+      if (id === B.WATER && n === B.LAVA) harden(x + dx, y + dy, z + dz);
+      else if (id === B.LAVA && n === B.WATER) { harden(x, y, z); return; }
+    }
+  }
+  // Simple liquids: they fall straight down, and spread sideways when they land. Lava creeps slowly.
   function tickWater() {
     const q = waterQ;
     waterQ = [];
-    const flow = (x, y, z) => {
+    liquidTick++;
+    const flow = (x, y, z, liquid) => {
       const id = world.get(x, y, z);
-      if (waterBudget > 0 && (id === B.AIR || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3) && world.chunk(x >> 4, z >> 4)) {
-        if (CC.SHAPE[id] === 3 && mode === 'survival') dropAt({ id: B.TORCH, count: 1, dmg: 0 }, x, y, z);   // water washes torches away
-        world.set(x, y, z, B.WATER);
+      if (waterBudget > 0 && (id === B.AIR || CC.SUPPORT[id]) && !CC.DOOR[id] && world.chunk(x >> 4, z >> 4)) {
+        if (id !== B.AIR && mode === 'survival' && liquid === B.WATER) for (const [d, n] of CC.blockDrops(id, 0, Math.random)) dropAt({ id: d, count: n, dmg: 0 }, x, y, z);
+        world.set(x, y, z, liquid);
         waterBudget--;
         waterQ.push([x, y, z]);
+        liquidContact(x, y, z);
       }
     };
     for (const [x, y, z] of q) {
-      if (world.get(x, y, z) !== B.WATER) continue;
+      const liquid = world.get(x, y, z);
+      if (!isLiquid(liquid)) continue;
+      if (liquid === B.LAVA && liquidTick % 4) { waterQ.push([x, y, z]); continue; }
       const below = world.get(x, y - 1, z);
-      if (y > 1 && (below === B.AIR || CC.SHAPE[below] === 1)) flow(x, y - 1, z);
-      else if (below !== B.WATER) { flow(x + 1, y, z); flow(x - 1, y, z); flow(x, y, z + 1); flow(x, y, z - 1); }
+      if (y > 1 && (below === B.AIR || CC.SHAPE[below] === 1)) flow(x, y - 1, z, liquid);
+      else if (below !== liquid) { flow(x + 1, y, z, liquid); flow(x - 1, y, z, liquid); flow(x, y, z + 1, liquid); flow(x, y, z - 1, liquid); }
     }
+  }
+
+  // Leaves wither once no log is within 5 blocks of them (through other leaves).
+  function scheduleDecay(x, y, z) {
+    const R = 10, reached = new Set(), key = (a, b, c) => a + ',' + b + ',' + c;
+    let frontier = [];
+    for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const id = world.get(x + dx, y + dy, z + dz);
+      if (id === B.LOG || id === B.PALE_LOG) frontier.push([x + dx, y + dy, z + dz]);
+    }
+    for (let depth = 0; depth < 5 && frontier.length; depth++) {
+      const next = [];
+      for (const [a, b, c] of frontier) for (const [dx, dy, dz] of SIX) {
+        const k = key(a + dx, b + dy, c + dz);
+        if (!reached.has(k) && CC.LEAF[world.get(a + dx, b + dy, c + dz)]) { reached.add(k); next.push([a + dx, b + dy, c + dz]); }
+      }
+      frontier = next;
+    }
+    for (let dy = -6; dy <= 6; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+      if (CC.LEAF[world.get(x + dx, y + dy, z + dz)] && !reached.has(key(x + dx, y + dy, z + dz))) decayQ.push({ x: x + dx, y: y + dy, z: z + dz, t: seconds + 1 + Math.random() * 10 });
+    }
+  }
+  function tickDecay() {
+    let n = 0;
+    decayQ = decayQ.filter(d => {
+      if (d.t > seconds || n >= 3) return true;
+      const id = world.get(d.x, d.y, d.z);
+      if (CC.LEAF[id]) {
+        n++;
+        world.set(d.x, d.y, d.z, B.AIR);
+        ents.particles(CC.TEXF[id * 6], d.x + 0.5, d.y + 0.5, d.z + 0.5, 4, 1, 2);
+        if (mode === 'survival') for (const [dr, c] of CC.blockDrops(id, 0, Math.random)) dropAt({ id: dr, count: c, dmg: 0 }, d.x, d.y, d.z);
+      }
+      return false;
+    });
+  }
+  // A sapling becomes a full tree.
+  function growTree(x, y, z, kind) {
+    world.set(x, y, z, B.AIR);
+    CC.buildTree((px, py, pz, id, soft) => {
+      const cur = world.get(px, py, pz);
+      if (cur === B.AIR || (!soft && !CC.OPAQUE[cur])) world.set(px, py, pz, id);
+    }, x, y - 1, z, kind, Math.random());
   }
 
   function breakBlock(t) {
@@ -706,8 +872,19 @@
       for (const st of tile.slots) if (st) dropAt(st, t.x, t.y, t.z);
       tiles.delete(key);
     }
+    // Doors and beds are two blocks: breaking one half takes the other with it.
+    const pair = CC.DOOR[t.id] ? B.DOOR : CC.BASE[t.id] === B.BED ? B.BED : 0;
+    if (pair === B.DOOR) { const oy = t.y + (CC.doorInfo(t.id).top ? -1 : 1); if (CC.DOOR[world.get(t.x, oy, t.z)]) world.set(t.x, oy, t.z, B.AIR); }
+    if (pair === B.BED) {
+      const bi = CC.bedInfo(t.id), d = CC.DIRS[bi.facing], k = bi.head ? -1 : 1;
+      if (CC.BASE[world.get(t.x + d[0] * k, t.y, t.z + d[2] * k)] === B.BED) world.set(t.x + d[0] * k, t.y, t.z + d[2] * k, B.AIR);
+    }
+    if (t.id === B.LOG || t.id === B.PALE_LOG) scheduleDecay(t.x, t.y, t.z);
     if (mode === 'survival') {
-      for (const [id, n] of CC.blockDrops(t.id, s ? s.id : 0, Math.random)) dropAt({ id, count: n, dmg: 0 }, t.x, t.y, t.z);
+      const drops = pair ? [[pair, 1]] : CC.blockDrops(t.id, s ? s.id : 0, Math.random);
+      for (const [id, n] of drops) dropAt({ id, count: n, dmg: 0 }, t.x, t.y, t.z);
+      const oreXp = CC.ORE_XP[t.id];
+      if (oreXp && CC.canHarvest(t.id, s ? s.id : 0)) ents.addXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, oreXp[0] + Math.floor(Math.random() * (oreXp[1] - oreXp[0] + 1)));
       if (CC.HARD[t.id] > 0) wearTool(s && CC.toolOf(s.id) && CC.toolOf(s.id).kind === 'sword' ? 2 : 1);
       player.exh += 0.005;
     }
@@ -730,14 +907,32 @@
         if (!m.dead && x + 1 > m.x - m.hw && x < m.x + m.hw && y + 1 > m.y && y < m.y + m.h && z + 1 > m.z - m.hw && z < m.z + m.hw) return;
       }
     }
-    const below = world.get(x, y - 1, z);
+    const below = world.get(x, y - 1, z), side = t.ny === 0 && (t.nx || t.nz) && CC.OPAQUE[t.id];
     if (CC.SHAPE[id] === 1 && below !== B.GRASS && below !== B.DIRT) return;
-    if (CC.SHAPE[id] === 3 && !CC.SOLID[below]) return;
+    let second = null;                                           // doors and beds fill a second cell
+    if (id === B.TORCH) {
+      if (side) id = B.WALL_TORCH + CC.dirIndex(t.nx, t.nz);     // on a wall: hang it there
+      else if (!CC.SOLID[below]) return;
+    } else if (id === B.LADDER) {
+      if (!side) return;
+      id = B.LADDER + CC.dirIndex(t.nx, t.nz);
+    } else if (id === B.DOOR) {
+      if (!CC.SOLID[below] || y + 1 >= CC.HEIGHT || !CC.REPLACEABLE[world.get(x, y + 1, z)]) return;
+      const f = player.forward();
+      id = B.DOOR + CC.dirIndex(-f[0], -f[2]) * 4;
+      second = [x, y + 1, z, id + 1];
+    } else if (id === B.BED) {
+      const f = player.forward(), k = CC.dirIndex(f[0], f[2]), d = CC.DIRS[k];
+      if (!CC.REPLACEABLE[world.get(x + d[0], y, z + d[2])] || player.overlapsBlock(x + d[0], y, z + d[2])) return;
+      id = B.BED + k * 2;
+      second = [x + d[0], y, z + d[2], id + 1];
+    }
     if (CC.FACING[id]) {                                         // furnaces and chests face you
       const f = player.forward();
       id = CC.FACING[id][Math.abs(f[0]) > Math.abs(f[2]) ? (f[0] > 0 ? 3 : 2) : (f[2] > 0 ? 0 : 1)];
     }
     world.set(x, y, z, id);
+    if (second) world.set(second[0], second[1], second[2], second[3]);
     CC.sound('place');
     swing = 1;
     stats.placed++;
@@ -746,13 +941,30 @@
       hudDirty = true;
     }
     if (CC.FALLS[id]) settle(x, y, z);
-    if (id === B.WATER) { waterQ.push([x, y, z]); waterBudget = 48; }
+    if (isLiquid(id)) { waterQ.push([x, y, z]); waterBudget = id === B.LAVA ? 12 : 48; liquidContact(x, y, z); }
   }
 
   // Right-clicking a crafting table, furnace or chest opens it.
   function interact(t) {
     const kind = CC.INTERACT[t.id];
     if (kind === 'table') { openInventory('table'); return; }
+    if (kind === 'door') {                                       // swing both halves open or shut
+      const other = t.y + (CC.doorInfo(t.id).top ? -1 : 1), flip = id => B.DOOR + ((id - B.DOOR) ^ 2);
+      world.set(t.x, t.y, t.z, flip(t.id));
+      if (CC.DOOR[world.get(t.x, other, t.z)]) world.set(t.x, other, t.z, flip(world.get(t.x, other, t.z)));
+      CC.sound('place');
+      return;
+    }
+    if (kind === 'bed') {
+      // Any bed you use becomes your respawn point; at night it also skips to morning.
+      spawn = { x: t.x + 0.5, y: t.y + 1.01, z: t.z + 0.5, bed: [t.x, t.y, t.z] };
+      if (!isNight()) { toast('You can only sleep at night. Respawn point set.'); return; }
+      if (ents.mobs.some(m => m.def.hostile && !m.dead && Math.hypot(m.x - player.x, m.z - player.z) < 8 && Math.abs(m.y - player.y) < 5)) {
+        toast('You can\'t sleep now: monsters are nearby'); return;
+      }
+      sleeping = 2;
+      return;
+    }
     const key = tileKey(t.x, t.y, t.z);
     let tile = tiles.get(key);
     if (!tile) {
@@ -766,7 +978,7 @@
   function tickFurnaces(dt) {
     for (const [key, t] of tiles) {
       if (t.type !== 'furnace') continue;
-      const [x, y, z] = key.split(',').map(Number);
+      const [x, y, z] = t.pos || (t.pos = key.split(',').map(Number));
       if (!world.chunk(x >> 4, z >> 4)) continue;
       const [input, fuel, out] = t.slots;
       const result = input ? CC.SMELT[input.id] : undefined;
@@ -781,6 +993,7 @@
           t.cook = 0;
           if (!--input.count) t.slots[0] = null;
           if (out) out.count++; else t.slots[2] = { id: result, count: 1, dmg: 0 };
+          t.xp = (t.xp || 0) + (result === I.IRON || result === I.GOLD ? 0.7 : 0.35);
           world.changed = true;
         }
       } else t.cook = Math.max(0, t.cook - dt * 2);
@@ -823,6 +1036,7 @@
     },
     onKill: (mob, from) => {
       ents.particles('smoke', mob.x, mob.y + mob.h / 2, mob.z, 8, 0.8);
+      if (from && from.player && !mob.baby && !mob.def.settler && !mob.def.golem) ents.addXp(mob.x, mob.y + 0.5, mob.z, mob.def.hostile ? 5 : 1 + Math.floor(Math.random() * 3));
       if (from && from.player && mob.def.hostile) {
         stats.kills++; award('kill');
         if (from.arrow) award('sniper');
@@ -838,28 +1052,47 @@
       CC.sound('bow', Math.max(0, 1 - Math.hypot(sx - player.x, sz - player.z) / 16));
     },
     explode: (x, y, z, power, src) => explode(x, y, z, power, src),
+    addXp: v => addXp(v),
     breed: (a, b) => {
       a.love = b.love = 0; a.breedCD = b.breedCD = 300;
       const baby = ents.addMob(a.type, (a.x + b.x) / 2, Math.max(a.y, b.y) + 0.1, (a.z + b.z) / 2);
       baby.setBaby();
       if (a.tamed) { baby.tamed = true; baby.hp = 20; }
       ents.particles('heart_p', baby.x, baby.y + 0.6, baby.z, 6, 0.8);
+      ents.addXp(baby.x, baby.y + 0.5, baby.z, 1 + Math.floor(Math.random() * 7));
       award('breed');
     },
   };
 
-  function attack(mob) {
+  // How many swings per second the held item allows (bare hands are fastest).
+  function attackSpeed() {
     const s = held(), t = s && CC.toolOf(s.id);
-    let dmg = t && t.kind !== 'bow' ? t.damage : 1;
-    const crit = !player.onGround && player.vy < 0 && !player.inWater && !player.flying;
+    return t && t.aspeed ? t.aspeed : 4;
+  }
+  // Hit a mob. c (0-1) is how recharged the swing is: weak hits right after a swing, full damage once recharged.
+  // A recharged hit while falling is a critical; with a sword on the ground it sweeps nearby mobs;
+  // while sprinting it knocks the target back further.
+  function attack(mob, c) {
+    const s = held(), t = s && CC.toolOf(s.id);
+    let dmg = (t && t.aspeed ? t.damage : 1) * (0.2 + c * c * 0.8);
+    const strong = c > 0.848;
+    const crit = strong && !player.onGround && player.vy < 0 && !player.inWater && !player.flying && !player.sprinting && !player.onLadder;
     if (crit) { dmg *= 1.5; ents.particles('spark', mob.x, mob.y + mob.h * 0.7, mob.z, 6, 1.4); }
     swing = 1;
     if (mob.tamed) return;                                       // you can't hurt your own wolf
-    if (mob.damage(dmg, { x: player.x, z: player.z, player: true }, ectx, player.sprinting ? 1.6 : 1)) {
-      CC.sound('hit');
-      player.exh += 0.1;
-      wearTool(t && t.kind === 'sword' ? 1 : 2);
+    const from = { x: player.x, z: player.z, player: true };
+    if (!mob.damage(dmg, from, ectx, strong && player.sprinting ? 1.8 : 1)) return;
+    CC.sound('hit');
+    player.exh += 0.1;
+    if (strong && !crit && player.onGround && !player.sprinting && t && t.kind === 'sword') {
+      for (const m of ents.mobs) {
+        if (m === mob || m.dead || m.tamed || m.def.settler) continue;
+        if (Math.hypot(m.x - mob.x, m.z - mob.z) < 1.2 + m.hw && Math.abs(m.y - mob.y) < 1 && Math.hypot(m.x - player.x, m.z - player.z) < 3.5) m.damage(1, from, ectx, 0.7);
+      }
+      const f = player.forward();
+      ents.particles('spark', player.x + f[0] * 1.6, player.y + 1.1, player.z + f[2] * 1.6, 5, 1.2);
     }
+    wearTool(t && t.kind === 'sword' ? 1 : 2);
   }
 
   // Right-clicking a mob: trade, tame, sit, feed, breed or shear.
@@ -902,12 +1135,75 @@
     return false;
   }
 
-  // Right-clicking a block with a tool or item: till with a hoe, plant seeds, or use a spawn egg.
+  // Right-click with an item that doesn't need a block: wear armour, or fill/empty a bucket.
+  function useItem(s) {
+    const armor = CC.armorOf(s.id), item = s.id >= 256 ? CC.ITEMS[s.id] : null;
+    if (armor) {                                                 // put it on (swapping with what's worn)
+      const old = inv.armor[armor.slot];
+      inv.armor[armor.slot] = s;
+      inv.slots[inv.sel] = old;
+      CC.sound('place'); hudDirty = true;
+      return true;
+    }
+    const f = player.forward(), ex = player.x, ey = player.y + player.eye, ez = player.z;
+    if (s.id === I.BUCKET) {
+      const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5, true);
+      if (!t || !isLiquid(t.id)) return false;
+      world.set(t.x, t.y, t.z, B.AIR);
+      if (t.id === B.WATER) afterRemove(t.x, t.y, t.z);          // water next to more water refills itself
+      const full = { id: t.id === B.WATER ? I.WATER_BUCKET : I.LAVA_BUCKET, count: 1, dmg: 0 };
+      if (mode === 'survival') {
+        if (--s.count <= 0) inv.slots[inv.sel] = full;
+        else if (give(full)) throwStack(full);
+      } else if (!inv.slots.some(x => x && x.id === full.id)) give(full);
+      CC.sound('pop'); swing = 1; hudDirty = true;
+      return true;
+    }
+    if (item && item.pours) {
+      const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5);
+      if (!t) return false;
+      let x = t.x, y = t.y, z = t.z;
+      if (!CC.REPLACEABLE[t.id]) { x += t.nx; y += t.ny; z += t.nz; }
+      const cur = world.get(x, y, z);
+      if (y < 1 || y >= CC.HEIGHT || !(CC.REPLACEABLE[cur] || CC.SUPPORT[cur])) return false;
+      world.set(x, y, z, item.pours);
+      waterQ.push([x, y, z]); waterBudget = item.pours === B.LAVA ? 12 : 48;
+      liquidContact(x, y, z);
+      if (mode === 'survival') inv.slots[inv.sel] = { id: I.BUCKET, count: 1, dmg: 0 };
+      CC.sound('place'); swing = 1; hudDirty = true;
+      return true;
+    }
+    return false;
+  }
+
+  // Right-clicking a block with a tool or item: light TNT, use bone meal, till with a hoe, plant seeds, or use a spawn egg.
   function useOnBlock(t) {
     const s = held();
     if (!s) return false;
     const item = s.id >= 256 ? CC.ITEMS[s.id] : null, tool = item && item.tool;
     const above = world.get(t.x, t.y + 1, t.z);
+    const spend = () => { if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null; hudDirty = true; swing = 1; };
+    if (tool && tool.kind === 'igniter') {
+      if (t.id !== B.TNT) return true;
+      world.set(t.x, t.y, t.z, B.AIR);
+      ents.addPrimed(t.x + 0.5, t.y, t.z + 0.5, 4);
+      CC.sound('hiss'); wearTool(1); swing = 1;
+      return true;
+    }
+    if (s.id === I.BONE_MEAL) {
+      const c = CC.CROP[t.id];
+      if (c && c.kind === 'sapling') { spend(); if (Math.random() < 0.45) growTree(t.x, t.y, t.z, c.tree); }
+      else if (c && !c.last) { spend(); let id = t.id; for (let k = 2 + Math.floor(Math.random() * 4); k > 0 && CC.CROP[id].next; k--) id = CC.CROP[id].next; world.set(t.x, t.y, t.z, id); }
+      else if (t.id === B.GRASS) {
+        spend();
+        for (let k = 0; k < 14; k++) {
+          const x = t.x + Math.floor(Math.random() * 7) - 3, z = t.z + Math.floor(Math.random() * 7) - 3;
+          if (world.get(x, t.y, z) === B.GRASS && world.get(x, t.y + 1, z) === B.AIR) world.set(x, t.y + 1, z, Math.random() < 0.8 ? B.TALLGRASS : Math.random() < 0.5 ? B.FLOWER_RED : B.FLOWER_YELLOW);
+        }
+      } else return false;
+      ents.particles('spark', t.x + 0.5, t.y + 1, t.z + 0.5, 6, 0.8);
+      return true;
+    }
     if (tool && tool.kind === 'hoe' && (t.id === B.GRASS || t.id === B.DIRT) && t.ny >= 0 && !CC.SOLID[above] && !CC.LEAF[above]) {
       if (CC.SHAPE[above] === 1) world.set(t.x, t.y + 1, t.z, B.AIR);
       world.set(t.x, t.y, t.z, B.FARMLAND);
@@ -982,6 +1278,7 @@
       const tile = tiles.get(key);
       if (tile) { for (const st of tile.slots) if (st) dropAt(st, bx, by, bz); tiles.delete(key); }
       world.set(bx, by, bz, B.AIR);
+      if (id === B.TNT) { ents.addPrimed(bx + 0.5, by, bz + 0.5, 0.5 + Math.random()); continue; }   // chain reaction
       if (mode === 'survival' && Math.random() < 1 / power) for (const [d, n] of CC.blockDrops(id, 288, Math.random)) dropAt({ id: d, count: n, dmg: 0 }, bx, by, bz);
     }
     for (const key of gone.keys()) { const [bx, by, bz] = key.split(',').map(Number); afterRemove(bx, by, bz); }
@@ -995,7 +1292,7 @@
     };
     const ph = hurtBox(player.x, player.y, player.z, 1.8);
     if (ph) {
-      hurtPlayer(ctxScale(ph.dmg), src ? 'mob:' + src.def.name : 'explosion');
+      hurtPlayer(ctxScale(ph.dmg), src ? 'mob:' + src.def.name : 'explosion', x, z);
       player.vx += ph.nx * ph.impact * 14; player.vz += ph.nz * ph.impact * 14; player.vy += ph.impact * 9; player.knock = 0.5;
     }
     for (const m of ents.mobs) {
@@ -1008,11 +1305,11 @@
 
   // Crops grow a stage now and then; faster on farmland with water within 4 blocks.
   function tickCrops(dt) {
-    for (const key of world.crops) {
-      const [x, y, z] = key.split(',').map(Number);
+    for (const [key, [x, y, z]] of world.crops) {
       if (!world.chunk(x >> 4, z >> 4)) continue;
       const id = world.get(x, y, z), c = CC.CROP[id];
       if (!c) { world.crops.delete(key); continue; }
+      if (c.kind === 'sapling') { if (Math.random() < dt / 240) growTree(x, y, z, c.tree); continue; }
       if (c.last || world.get(x, y - 1, z) !== B.FARMLAND) continue;
       let wet = false;
       for (let dz = -4; dz <= 4 && !wet; dz++) for (let dx = -4; dx <= 4 && !wet; dx++) wet = world.get(x + dx, y - 1, z + dz) === B.WATER;
@@ -1049,6 +1346,7 @@
   function traded(m, offer) {
     m.xp += offer.xp;
     stats.trades = (stats.trades || 0) + 1;
+    ents.addXp(m.x, m.y + 1, m.z, 3 + Math.floor(Math.random() * 4));
     award('trade');
     if (m.level < 4 && m.xp >= CC.TRADE_XP[m.level]) {
       m.level++;
@@ -1071,7 +1369,7 @@
       fwd: keys[K.forward] || keys.ArrowUp, back: keys[K.back] || keys.ArrowDown,
       left: keys[K.left] || keys.ArrowLeft, right: keys[K.right] || keys.ArrowRight,
       jump: keys[K.jump], sneak: keys[K.sneak], sprint: sprintHeld || keys[K.sprint],
-      canSprint: mode === 'creative' || player.food > 6, slow: eating > 0 || drawing > 0,
+      canSprint: mode === 'creative' || player.food > 6, slow: eating > 0 || drawing > 0 || blocking,
     });
     if (mode === 'survival' && player.flying) player.flying = false;
     if (damage) hurtPlayer(damage, 'fall');
@@ -1087,6 +1385,14 @@
     if (state === 'dead') return;
 
     ents.update(ectx, dt, settings.dist * 16);
+    if (decayQ.length) tickDecay();
+    charge += dt;
+    // Sleeping: the screen fades, then it's morning.
+    if (sleeping > 0) {
+      sleeping -= dt;
+      if (sleeping <= 0) { time = 0.01; restock(); award('sleep'); toast('Good morning'); stats.night = false; }
+      return;
+    }
     if ((furnaceTimer += dt) >= 0.1) { tickFurnaces(furnaceTimer); furnaceTimer = 0; }
     if ((cropTimer += dt) >= 1) { tickCrops(cropTimer); cropTimer = 0; }
     if ((villageTimer += dt) >= 2) { tickVillages(villageTimer); villageTimer = 0; }
@@ -1120,9 +1426,11 @@
     if (targetMob) target = null;
 
     clickCooldown -= dt;
-    if (attackQueued) {
+    if (attackQueued) {                            // every swing, hit or miss, restarts the recharge
       attackQueued = false;
-      if (targetMob) attack(targetMob);
+      const c = Math.min(1, charge * attackSpeed());
+      charge = 0;
+      if (targetMob) attack(targetMob, c);
       else if (!target) swing = 1;
     }
     if (mouseL && target) {
@@ -1132,10 +1440,15 @@
       } else {
         const key = target.x + ',' + target.y + ',' + target.z;
         if (key !== breakKey) { breakKey = key; breakProgress = 0; }
-        const bt = CC.breakTime(target.id, s ? s.id : 0);
+        let bt = CC.breakTime(target.id, s ? s.id : 0);
+        if (player.headInWater) bt *= 5;             // mining is 5x slower underwater...
+        if (!player.onGround) bt *= 5;               // ...and 5x slower when you're not standing on something
         if (bt !== Infinity && clickCooldown <= 0) {
           breakProgress += bt > 0 ? dt / bt : 1;
-          if ((digTimer -= dt) <= 0) { CC.sound('step', 0.7); digTimer = 0.22; }
+          if ((digTimer -= dt) <= 0) {
+            CC.sound('step', 0.7); digTimer = 0.22;
+            ents.particles(CC.TEXF[target.id * 6 + 2], target.x + 0.5 + target.nx * 0.55, target.y + 0.5 + target.ny * 0.55, target.z + 0.5 + target.nz * 0.55, 2, 1, 1.6);
+          }
           if (swing <= 0) swing = 1;
           if (breakProgress >= 1) { breakBlock(target); breakProgress = 0; breakKey = ''; clickCooldown = 0.25; }
         }
@@ -1150,6 +1463,9 @@
       clickCooldown = 0.3;
       if (interactMob(targetMob)) { if (state !== 'playing') return; mouseR = false; }
     }
+    blocking = !!(mouseR && s && s.id === I.SHIELD);
+    blockT = blocking ? blockT + dt : 0;
+    if (mouseR && clickCooldown <= 0 && s && !blocking && !bow && useItem(s)) { clickCooldown = 0.3; mouseR = false; return; }
     if (bow && mouseR) drawing += dt;
     else if (drawing > 0) releaseBow();
     if (bow) { eating = 0; }
@@ -1205,6 +1521,19 @@
     renderer.render(world, cam, env, highlight, crack, hand, scene);
   }
 
+  // The performance part of the F3 screen. "Game code" is time our JavaScript spends per
+  // frame; whatever is left of the frame is the browser and graphics card drawing it.
+  function profilerText() {
+    const s = prof.show;
+    if (!s) return '';
+    const code = s.step + s.terrain + s.draw, target = 1000 / 60;
+    const verdict = s.frame < target * 1.15 ? 'smooth' : code > s.frame * 0.6 ? 'limited by game code' : 'limited by graphics (try a lower render distance or render scale)';
+    return '\n\n-- Performance --\n' +
+      'Frame: ' + s.frame.toFixed(1) + ' ms   worst in 3s: ' + s.worst.toFixed(0) + ' ms   (' + verdict + ')\n' +
+      'Game code: ' + code.toFixed(1) + ' ms  =  update ' + s.step.toFixed(1) + ' + terrain ' + s.terrain.toFixed(1) + ' + draw ' + s.draw.toFixed(1) + '\n' +
+      'Draw calls: ' + renderer.calls + '   Faces: ' + Math.round(renderer.quads / 1000) + 'k   Chunks rebuilt/s: ' + s.built.toFixed(0) + '\n' +
+      'Resolution: ' + Math.round(renderer.scale * 100) + '%' + (autoScale < 1 ? ' (lowered automatically)' : '') + '   Draw records: ' + ents.out.length;
+  }
   function drawDebug() {
     const p = player, h = (time * 24 + 6) % 24;
     world.gen.column(Math.floor(p.x), Math.floor(p.z));
@@ -1216,7 +1545,7 @@
       'Biome: ' + CC.BIOME_NAMES[world.gen.biome] + '\n' +
       'Time: ' + String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0') + '   ' + upper(mode) + ' / ' + upper(settings.difficulty) + '\n' +
       (mode === 'survival' ? 'Food: ' + p.food + '  Saturation: ' + p.sat.toFixed(1) + '  Exhaustion: ' + p.exh.toFixed(2) + '\n' : '') +
-      'Seed: ' + seedText +
+      'Seed: ' + seedText + profilerText() +
       (target ? '\nLooking at: ' + CC.itemName(target.id) : targetMob ? '\nLooking at: ' + targetMob.def.name + ' (' + Math.max(0, targetMob.hp) + ' hp)' : '');
   }
 
@@ -1239,9 +1568,12 @@
       draw({ x: menuCam.x, y: menuCam.y, z: menuCam.z, yaw: menuCam.yaw, pitch: -0.2, fov: 72 }, 0.11, dist, false, null, -1);
       return;
     }
+    const t0 = performance.now();
     if (state === 'playing' || state === 'inventory') step(dt);
     if (!player) return;
+    const t1 = performance.now();
     world.update(player.x, player.z, settings.dist, CC.mesher, renderer, 7);
+    const t2 = performance.now();
     if (hudDirty) drawHUD();
     if (state !== 'playing' && state !== 'inventory' && ++menuFrame % 3) return;   // paused: redraw less often
 
@@ -1258,15 +1590,38 @@
     if (shake > 0) { cam.x += (Math.random() - 0.5) * shake; cam.y += (Math.random() - 0.5) * shake; cam.z += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 1.2); }
     $('underwater').style.display = player.headInWater ? 'block' : 'none';
     $('hurt').style.opacity = Math.min(1, hurtFlash * 2.2);
+    $('fire').style.opacity = burning > 0 && mode === 'survival' ? 0.75 + Math.sin(seconds * 20) * 0.15 : 0;
+    $('sleep').style.opacity = sleeping > 0 ? Math.min(1, (2 - sleeping) * 1.2) : 0;
+    const c = Math.min(1, charge * attackSpeed());
+    $('charge').style.opacity = c < 1 && state === 'playing' ? 1 : 0;
+    $('charge').firstChild.style.width = (c * 100) + '%';
     const crack = mode === 'survival' && breakProgress > 0 ? Math.floor(breakProgress * 5) : -1;
     const s = held();
-    const hand = state !== 'dead' ? { id: s ? s.id : 0, swing, eat: eating, draw: drawing, bob: Math.sin(bobPhase * 2) * 0.012 * bob, light: 0.45 + 0.55 * openSky } : null;
+    const hand = state !== 'dead' ? { id: s ? s.id : 0, swing, eat: eating, draw: drawing, block: blocking ? Math.min(1, blockT * 5) : 0, bob: Math.sin(bobPhase * 2) * 0.012 * bob, light: 0.45 + 0.55 * openSky } : null;
     const scene = ents.draws(cam, renderer, settings.dist * 16);
     draw(cam, time, settings.dist, player.headInWater, state === 'playing' ? target : null, crack, hand, scene);
+
+    // Profiler: where the time in each frame goes (shown on the F3 screen).
+    const t3 = performance.now();
+    prof.step += t1 - t0; prof.terrain += t2 - t1; prof.draw += t3 - t2; prof.frame += dt * 1000; prof.n++;
+    if (dt * 1000 > prof.worst) prof.worst = dt * 1000;
 
     frames++;
     if ((debugTimer += dt) >= 0.5) {
       fps = Math.round(frames / debugTimer);
+      // Automatic resolution: if the frame rate stays low, draw at a lower resolution; raise it again when there's room.
+      if (settings.autoRes && state === 'playing') {
+        slowTime = fps < 42 ? slowTime + debugTimer : 0;
+        fastTime = fps > 57 ? fastTime + debugTimer : 0;
+        const s = prof.show, codeBound = !!s && s.step + s.terrain + s.draw > s.frame * 0.6;   // lower resolution only helps when graphics is the limit
+        if (slowTime >= 2 && autoScale > 0.5 && !codeBound) { autoScale = Math.max(0.5, autoScale - 0.1); slowTime = 0; applySettings(); }
+        else if (fastTime >= 8 && autoScale < 1) { autoScale = Math.min(1, autoScale + 0.1); fastTime = 0; applySettings(); }
+      }
+      const n = prof.n || 1;
+      prof.show = { frame: prof.frame / n, worst: prof.worst, step: prof.step / n, terrain: prof.terrain / n, draw: prof.draw / n,
+        built: (CC.mesher.built - prof.built) / debugTimer };
+      prof.step = prof.terrain = prof.draw = prof.frame = prof.n = 0; prof.built = CC.mesher.built;
+      if ((prof.hold = (prof.hold || 0) + 1) >= 6) { prof.hold = 0; prof.worst = 0; }      // 'worst frame' covers the last 3 seconds
       frames = 0; debugTimer = 0;
       if (debugOn) drawDebug();
       if (settings.showFps) $('fps').textContent = fps + ' fps';
@@ -1393,6 +1748,9 @@
   $('btn-quit').onclick = $('btn-quit2').onclick = quitToTitle;
   $('btn-respawn').onclick = () => {
     const p = player;
+    if (spawn.bed && world.chunk(spawn.bed[0] >> 4, spawn.bed[2] >> 4) && CC.BASE[world.get(spawn.bed[0], spawn.bed[1], spawn.bed[2])] !== B.BED) {
+      spawn = worldSpawn; toast('Your bed is gone');
+    }
     p.x = spawn.x; p.y = spawn.y; p.z = spawn.z;
     p.vx = p.vy = p.vz = 0;
     p.health = 20; p.food = 20; p.sat = 5; p.exh = 0; p.air = 15; p.fallPeak = spawn.y;
@@ -1418,6 +1776,6 @@
     tick, openOptions, openAchievements, award, give, ui, setTime(t) { time = t; },
     get done() { return done; }, get stats() { return stats; }, get state() { return state; }, get world() { return world; },
     get player() { return player; }, get ents() { return ents; }, get tiles() { return tiles; }, get target() { return target; },
-    get targetMob() { return targetMob; }, inv, settings,
+    get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, get spawn() { return spawn; }, get decay() { return decayQ.length; },
   };
 })();

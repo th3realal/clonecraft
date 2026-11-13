@@ -163,7 +163,9 @@
       if (!s) return;
       let targets;
       const player = slot.group === 'player';
-      if (player && this.kind === 'chest') targets = this.chestSlots;
+      const armor = CC.armorOf(s.id);
+      if (player && armor && this.armorSlots && !this.armorSlots[armor.slot].get()) targets = [this.armorSlots[armor.slot]];   // shift-click armour to wear it
+      else if (player && this.kind === 'chest') targets = this.chestSlots;
       else if (player && this.kind === 'furnace' && CC.SMELT[s.id] !== undefined) targets = [this.furnaceSlots[0]];
       else if (player && this.kind === 'furnace' && CC.FUEL[s.id]) targets = [this.furnaceSlots[1]];
       else if (player) targets = this.playerSlots().filter(t => (slot.index < 9) !== (t.index < 9));
@@ -258,6 +260,7 @@
       const p = this.panel, k = this.kind;
       p.innerHTML = '';
       p.className = 'inv inv-' + k;
+      this.armorSlots = null;
       this.views = [];
       const add = (parent, slot, cls) => {
         const e = el('div', 'slot' + (cls ? ' ' + cls : ''));
@@ -290,7 +293,7 @@
 
       if (k === 'creative') {
         const tabs = p.appendChild(el('div', 'ctabs'));
-        const icons = { Building: CC.B.BRICK, Nature: CC.B.GRASS, Tools: 290, Items: 263, Search: 272, Inventory: CC.B.CHEST };
+        const icons = { Building: CC.B.BRICK, Nature: CC.B.GRASS, Tools: 288, Armour: 345, Items: 263, Mobs: 320, Search: 272, Inventory: CC.B.CHEST };
         for (const name of Object.keys(icons)) {
           const b = tabs.appendChild(el('button', 'ctab' + (name === this.tab ? ' on' : '')));
           b.title = name;
@@ -320,6 +323,10 @@
       } else {
         const top = p.appendChild(el('div', 'top'));
         if (k === 'player') {
+          // Armour slots (helmet, chestplate, leggings, boots) beside the portrait.
+          const worn = top.appendChild(el('div', 'slots armor'));
+          this.armorSlots = [0, 1, 2, 3].map(i => arraySlot(this.ctx.inv.armor, i, { group: 'armor', accept: s => { const a = CC.armorOf(s.id); return !!a && a.slot === i; } }));
+          this.armorSlots.forEach((s, i) => { add(worn, s).style.setProperty('--ghost', 'url(' + CC.icon(340 + i) + ')'); });
           const avatar = top.appendChild(el('div', 'avatar'));
           avatar.appendChild(this.avatarCanvas());
           const right = top.appendChild(el('div', 'col'));
@@ -419,9 +426,9 @@
       if (!s) return '';
       let h = '<img alt="" src="' + CC.icon(s.id) + '">';
       if (s.count > 1) h += '<span class="n">' + s.count + '</span>';
-      const t = CC.toolOf(s.id);
-      if (t && s.dmg > 0) {
-        const left = 1 - s.dmg / t.dur;
+      const dur = CC.durOf(s.id);
+      if (dur && s.dmg > 0) {
+        const left = 1 - s.dmg / dur;
         h += '<i class="dur"><b style="width:' + (left * 100).toFixed(0) + '%;background:hsl(' + (left * 120).toFixed(0) + ',90%,48%)"></b></i>';
       }
       return h;
@@ -447,8 +454,10 @@
       const s = this.hover && !this.cursor && this.hover.get();
       if (!s) { this.tip.classList.add('hidden'); return; }
       const lines = [CC.itemName(s.id)];
-      const t = CC.toolOf(s.id), f = CC.foodOf(s.id);
-      if (t) lines.push('+' + t.damage + ' attack damage', 'Durability: ' + (t.dur - (s.dmg || 0)) + ' / ' + t.dur);
+      const t = CC.toolOf(s.id), f = CC.foodOf(s.id), a = CC.armorOf(s.id);
+      if (t && t.aspeed) lines.push(t.damage + ' attack damage', t.aspeed + ' attack speed');
+      if (a) lines.push('+' + a.points + ' armour' + (a.tough ? ', +' + a.tough + ' toughness' : ''));
+      if (t || a) lines.push('Durability: ' + (CC.durOf(s.id) - (s.dmg || 0)) + ' / ' + CC.durOf(s.id));
       if (f) lines.push('Restores ' + f[0] / 2 + ' hunger');
       if (CC.FUEL[s.id] && this.kind === 'furnace') lines.push('Fuel: smelts ' + CC.FUEL[s.id] / CC.SMELT_TIME + ' items');
       this.tip.innerHTML = '<b></b>' + lines.slice(1).map(() => '<span></span>').join('');

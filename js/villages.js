@@ -255,7 +255,7 @@
           const window = k === 2 && !(edgeU && edgeW) && (
             (edgeU && w === Math.floor(D / 2)) || (w === D - 1 && u === door) || (w === 0 && W >= 7 && (u === 1 || u === W - 2)));
           if (window) id = stoneHouse ? B.AIR : B.GLASS;
-          if (w === 0 && u === door && k <= 2) id = B.AIR;
+          if (w === 0 && u === door && k <= 2) id = stoneHouse ? B.AIR : B.DOOR + CC.dirIndex(-b.vx, -b.vz) * 4 + (k - 1);   // a door facing the road
           if (stoneHouse && w === 0 && !(edgeU) && k <= 2) id = B.AIR;   // the smithy is open at the front
           P(u, y + k, w, id);
         }
@@ -272,7 +272,9 @@
       P(W - 2, y + 1, 1, B.TORCH);
     } else {
       P(W - 2, y + 1, D - 2, b.kind === 'big' ? facing(B.CHEST) : B.TABLE);
-      if (b.kind === 'big') { P(1, y + 1, 1, B.HAY); P(W - 2, y + 1, 1, B.TABLE); }
+      const bed = B.BED + CC.dirIndex(b.vx, b.vz) * 2;              // beds run back from the front wall, pillow end inward
+      P(W - 2, y + 1, 1, bed); P(W - 2, y + 1, 2, bed + 1);
+      if (b.kind === 'big') { P(1, y + 1, 1, B.HAY); P(1, y + 1, 2, B.TABLE); P(W - 3, y + 1, 1, bed); P(W - 3, y + 1, 2, bed + 1); }
     }
   }
 })();

@@ -58,13 +58,17 @@
     gold: { name: 'Golden', tier: 0, speed: 12, dur: 32, bonus: 0, item: 259 },
     crystal: { name: 'Crystal', tier: 3, speed: 8, dur: 1561, bonus: 3, item: 260 },
   };
-  const KINDS = [['pickaxe', 'Pickaxe', 2], ['axe', 'Axe', 3], ['shovel', 'Shovel', 1], ['sword', 'Sword', 4]];
+  const KINDS = [['pickaxe', 'Pickaxe'], ['axe', 'Axe'], ['shovel', 'Shovel'], ['sword', 'Sword']];
+  // Attack damage and attack speed (swings per second) for each kind, in material order.
+  // Swords are quick; axes hit hardest but swing slowly.
+  const DAMAGE = { pickaxe: [2, 3, 4, 2, 5], axe: [7, 9, 9, 7, 9], shovel: [2.5, 3.5, 4.5, 2.5, 5.5], sword: [4, 5, 6, 4, 7] };
+  const ASPEED = { pickaxe: [1.2, 1.2, 1.2, 1.2, 1.2], axe: [0.8, 0.8, 0.9, 1, 1], shovel: [1, 1, 1, 1, 1], sword: [1.6, 1.6, 1.6, 1.6, 1.6], hoe: [1, 2, 3, 1, 4] };
   CC.TOOLS = [];
-  CC.TOOL_MATERIALS.forEach((mat, mi) => KINDS.forEach(([kind, label, base], ki) => {
+  CC.TOOL_MATERIALS.forEach((mat, mi) => KINDS.forEach(([kind, label], ki) => {
     const id = 280 + mi * 4 + ki, m = MATS[mat];
     item(id, (mat + '_' + kind).toUpperCase(), m.name + ' ' + label, mat + '_' + kind, {
       stack: 1,
-      tool: { kind, mat, tier: m.tier, speed: m.speed, dur: m.dur, damage: base + m.bonus + 1 },
+      tool: { kind, mat, tier: m.tier, speed: m.speed, dur: m.dur, damage: DAMAGE[kind][mi], aspeed: ASPEED[kind][mi] },
       fuel: mat === 'wood' ? 10 : undefined,
     });
     CC.TOOLS.push(id);
@@ -73,9 +77,30 @@
   CC.TOOL_MATERIALS.forEach((mat, mi) => {
     const m = MATS[mat];
     item(308 + mi, (mat + '_hoe').toUpperCase(), m.name + ' Hoe', mat + '_hoe', {
-      stack: 1, tool: { kind: 'hoe', mat, tier: m.tier, speed: m.speed, dur: m.dur, damage: 1 }, fuel: mat === 'wood' ? 10 : undefined,
+      stack: 1, tool: { kind: 'hoe', mat, tier: m.tier, speed: m.speed, dur: m.dur, damage: 1, aspeed: ASPEED.hoe[mi] }, fuel: mat === 'wood' ? 10 : undefined,
     });
   });
+  item(313, 'BUCKET', 'Bucket', 'bucket', { stack: 16 });
+  item(314, 'WATER_BUCKET', 'Water Bucket', 'water_bucket', { stack: 1, pours: B.WATER });
+  item(315, 'LAVA_BUCKET', 'Lava Bucket', 'lava_bucket', { stack: 1, pours: B.LAVA });
+  item(316, 'BONE_MEAL', 'Bone Meal', 'bone_meal');
+  item(317, 'FLINT_STEEL', 'Flint and Steel', 'flint_steel', { stack: 1, tool: { kind: 'igniter', tier: -1, speed: 1, dur: 64, damage: 1 } });
+  item(318, 'SHIELD', 'Shield', 'shield', { stack: 1, tool: { kind: 'shield', tier: -1, speed: 1, dur: 336, damage: 1 } });
+  // Armour: ids 340-355. slot 0 helmet, 1 chestplate, 2 leggings, 3 boots.
+  //   points = armour icons (half each), tough = extra protection from big hits
+  const ARMOR = {
+    leather: { name: 'Leather', points: [1, 3, 2, 1], tough: 0, dur: 5, item: 271 },
+    iron: { name: 'Iron', points: [2, 6, 5, 2], tough: 0, dur: 15, item: 258 },
+    gold: { name: 'Golden', points: [2, 5, 3, 1], tough: 0, dur: 7, item: 259 },
+    crystal: { name: 'Crystal', points: [3, 8, 6, 3], tough: 2, dur: 33, item: 260 },
+  };
+  const PIECE_DUR = [11, 16, 15, 13], PIECE_NAMES = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
+  CC.ARMOR_MATERIALS.forEach((mat, mi) => CC.ARMOR_PIECES.forEach((piece, pi) => {
+    const a = ARMOR[mat];
+    item(340 + mi * 4 + pi, (mat + '_' + piece).toUpperCase(), a.name + ' ' + PIECE_NAMES[pi], mat + '_' + piece, {
+      stack: 1, armor: { slot: pi, points: a.points[pi], tough: a.tough, dur: a.dur * PIECE_DUR[pi], mat },
+    });
+  }));
   // Spawn eggs (Creative): right-click a block to spawn the mob. ids 320+
   CC.EGGS = {};
   CC.EGG_TYPES.forEach((type, i) => {
@@ -88,6 +113,15 @@
   CC.maxStack = id => id >= 256 ? CC.ITEMS[id].stack : 64;
   CC.toolOf = id => id >= 256 ? CC.ITEMS[id].tool : null;
   CC.foodOf = id => id >= 256 ? CC.ITEMS[id].food : null;
+  CC.armorOf = id => id >= 256 ? CC.ITEMS[id].armor : null;
+  // How many uses an item has before it breaks (tools and armour), or 0.
+  CC.durOf = id => { const it = id >= 256 && CC.ITEMS[id]; return it ? (it.tool ? it.tool.dur : it.armor ? it.armor.dur : 0) : 0; };
+  // Drawn as a flat sprite (in the hand, on the ground, in slots) instead of a little cube?
+  CC.isFlat = id => id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3 || CC.SHAPE[id] === 4;
+  CC.flatTile = id => id >= 256 ? CC.ITEMS[id].tile : CC.ICON[id] ? CC.TILE[CC.ICON[id]] : CC.TEX_SIDE[id];
+  // Experience needed to go from `level` to the next one.
+  CC.xpForLevel = level => level < 16 ? 2 * level + 7 : level < 31 ? 5 * level - 38 : 9 * level - 158;
+  CC.ORE_XP = { [B.COAL_ORE]: [0, 2], [B.CRYSTAL_ORE]: [3, 7], [B.AMBER_ORE]: [3, 7] };
   CC.isBlock = id => id > 0 && id < 256;
 
   // Seconds to break block `id` holding item `held` (0 = instant).
@@ -117,6 +151,7 @@
     if (id === B.GRAVEL && rnd() < 0.1) return [[CC.I.FLINT, 1]];
     if (CC.LEAF[id]) {
       const out = [];
+      if (rnd() < 0.05) out.push([id === B.LEAVES ? B.SAPLING : id === B.PALE_LEAVES ? B.PALE_SAPLING : B.PINE_SAPLING, 1]);
       if (rnd() < 0.02) out.push([CC.I.STICK, 1 + (rnd() < 0.5 ? 1 : 0)]);
       if (id === B.LEAVES && rnd() < 0.005) out.push([CC.I.APPLE, 1]);
       return out;
@@ -127,7 +162,7 @@
   // ------------------------------------------------------ furnace data ---
   CC.FUEL = { 257: 80, 256: 5, [B.PLANKS]: 15, [B.LOG]: 15, [B.PALE_LOG]: 15, [B.TABLE]: 15, [B.CHEST]: 15 };
   for (let id = 280; id < 313; id++) if (CC.ITEMS[id] && CC.ITEMS[id].fuel) CC.FUEL[id] = CC.ITEMS[id].fuel;
-  CC.FUEL[274] = 15;
+  CC.FUEL[274] = 15; CC.FUEL[315] = 1000; CC.FUEL[73] = CC.FUEL[74] = CC.FUEL[75] = 5;
   CC.SMELT = {
     [B.IRON_ORE]: 258, [B.GOLD_ORE]: 259, [B.SAND]: B.GLASS, [B.COBBLE]: B.STONE, [B.CLAY]: B.BRICK,
     [B.LOG]: 257, [B.PALE_LOG]: 257, [B.CACTUS]: B.CLOTH_GREEN,
@@ -166,7 +201,23 @@
     { pattern: ['F', 'S', 'E'], key: { F: [CC.I.FLINT], S, E: [CC.I.FEATHER] }, out: [CC.I.ARROW, 4] },
     { pattern: ['.I', 'I.'], key: { I: [CC.I.IRON] }, out: [CC.I.SHEARS, 1] },
     { pattern: ['HH', 'HH'], key: { H: [CC.I.RABBIT_HIDE] }, out: [CC.I.LEATHER, 1] },
+    { pattern: ['I.I', '.I.'], key: { I: [CC.I.IRON] }, out: [CC.I.BUCKET, 1] },
+    { shapeless: [[CC.I.BONE]], out: [CC.I.BONE_MEAL, 3] },
+    { shapeless: [[CC.I.IRON], [CC.I.FLINT]], out: [CC.I.FLINT_STEEL, 1] },
+    { pattern: ['PIP', 'PPP', '.P.'], key: { P: [B.PLANKS], I: [CC.I.IRON] }, out: [CC.I.SHIELD, 1] },
+    { pattern: ['PP', 'PP', 'PP'], key: { P: [B.PLANKS] }, out: [B.DOOR, 3] },
+    { pattern: ['WWW', 'PPP'], key: { W: [31, 32, 33, 34, 35, 36, 37, 38], P: [B.PLANKS] }, out: [B.BED, 1] },
+    { pattern: ['S.S', 'SSS', 'S.S'], key: { S }, out: [B.LADDER, 3] },
+    { pattern: ['GSG', 'SGS', 'GSG'], key: { G: [CC.I.BLAST_POWDER], S: [B.SAND] }, out: [B.TNT, 1] },
   ];
+  CC.ARMOR_MATERIALS.forEach((mat, mi) => {
+    const key = { M: [ARMOR[mat].item] }, id = 340 + mi * 4;
+    CC.RECIPES.push(
+      { pattern: ['MMM', 'M.M'], key, out: [id, 1] },
+      { pattern: ['M.M', 'MMM', 'MMM'], key, out: [id + 1, 1] },
+      { pattern: ['MMM', 'M.M', 'M.M'], key, out: [id + 2, 1] },
+      { pattern: ['M.M', 'M.M'], key, out: [id + 3, 1] });
+  });
   CC.TOOL_MATERIALS.forEach((mat, mi) => {
     const M = { M: [MATS[mat].item], S };
     if (mat === 'stone') M.M = [B.COBBLE, B.MOSSY];
@@ -215,11 +266,12 @@
   CC.CREATIVE_TABS = {
     Building: [B.STONE, B.COBBLE, B.MOSSY, B.STONEBRICK, B.BRICK, B.PLANKS, B.LOG, B.PALE_LOG, B.SANDSTONE, B.GLASS, B.LAMP, B.TORCH,
       B.CLOTH_WHITE, B.CLOTH_RED, B.CLOTH_ORANGE, B.CLOTH_YELLOW, B.CLOTH_GREEN, B.CLOTH_BLUE, B.CLOTH_PURPLE, B.CLOTH_BLACK,
-      B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH],
+      B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT],
     Nature: [B.GRASS, B.DIRT, B.SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.CACTUS,
-      B.FLOWER_RED, B.FLOWER_YELLOW, B.TALLGRASS, B.FARMLAND, B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
-    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307],
-    Items: [256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 270],
+      B.FLOWER_RED, B.FLOWER_YELLOW, B.TALLGRASS, B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.FARMLAND, B.LAVA, B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
+    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 318, 313, 314, 315],
+    Armour: Array.from({ length: 16 }, (_, i) => 340 + i),
+    Items: [316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 270],
     Mobs: Object.values(CC.EGGS),
   };
 })();

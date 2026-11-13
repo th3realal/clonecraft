@@ -822,6 +822,129 @@
   tile('heart_p', (d, r) => surface(d, r, [236, 50, 60], 0.1, 0.05));
   tile('spark', (d, r) => surface(d, r, [255, 240, 200], 0.05, 0.05));
 
+
+  // ------------------------------------------- lava, obsidian, TNT, fixtures ---
+  tile('lava', (d, r) => {
+    const a = blotch(r, 4), b = blotch(r, 9);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const k = a(x, y) * 0.65 + b(x, y) * 0.35;
+      px(d, x, y, k > 0.58 ? mix([255, 190, 60], [255, 240, 150], (k - 0.58) * 4) : mix([190, 50, 10], [250, 130, 30], k / 0.58));
+    }
+  });
+  tile('obsidian', (d, r) => {
+    surface(d, r, [26, 20, 40], 0.3, 0.2);
+    for (let i = 0; i < 9; i++) { const x = (r() * S) | 0, y = (r() * S) | 0; for (let k = 0; k < 3 + r() * 4; k++) px(d, x + k, y + (k >> 1), [70, 56, 104]); }
+  });
+  tile('tnt_side', (d, r) => {
+    surface(d, r, [196, 44, 36], 0.1, 0.08);
+    for (let x = 0; x < S; x += 8) for (let y = 0; y < S; y++) tint(d, x, y, 0.7);
+    rect(d, 0, 11, 31, 20, [236, 232, 222], r);
+    const T1 = [[2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [4, 1], [4, 2], [4, 3], [4, 4], [4, 5]];
+    const N1 = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 1], [2, 2], [3, 3], [4, 4], [5, 0], [5, 1], [5, 2], [5, 3], [5, 4], [5, 5]];
+    for (const [x, y] of T1) { px(d, 3 + x, 13 + y, [30, 30, 34]); px(d, 21 + x, 13 + y, [30, 30, 34]); }
+    for (const [x, y] of N1) px(d, 13 + x, 13 + y, [30, 30, 34]);
+  });
+  tile('tnt_top', (d, r) => {
+    surface(d, r, [196, 44, 36], 0.1, 0.08);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) disc(d, 4 + i * 8, 4 + j * 8, 2.6, [120, 30, 26]);
+    disc(d, 15.5, 15.5, 3.4, [236, 232, 222]); disc(d, 15.5, 15.5, 1.4, [40, 40, 44]);
+  });
+  tile('tnt_bottom', (d, r) => { surface(d, r, [176, 40, 32], 0.1, 0.08); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) disc(d, 4 + i * 8, 4 + j * 8, 2.6, [110, 28, 24]); });
+  function sapling(leaf, trunk) {
+    return (d, r) => {
+      for (let y = 18; y < S; y++) { px(d, 15, y, trunk); px(d, 16, y, mul(trunk, 0.8)); }
+      for (let y = 5; y < 22; y++) for (let x = 6; x < 26; x++) {
+        const q = ((x - 15.5) / 9) ** 2 + ((y - 13) / 8) ** 2;
+        if (q < 1 && r() > q * 0.7) px(d, x, y, mul(leaf, 0.7 + r() * 0.5));
+      }
+    };
+  }
+  tile('sapling_oak', sapling([58, 130, 48], [104, 80, 50]));
+  tile('sapling_pale', sapling([114, 162, 62], [200, 196, 180]));
+  tile('sapling_pine', sapling([38, 94, 62], [90, 66, 42]));
+  tile('ladder', (d, r) => {
+    for (let y = 0; y < S; y++) for (const x0 of [4, 24]) for (let x = x0; x < x0 + 4; x++) px(d, x, y, mul([150, 112, 62], (x === x0 ? 1.15 : x === x0 + 3 ? 0.75 : 1) * (0.92 + r() * 0.16)));
+    for (const y0 of [3, 11, 19, 27]) for (let y = y0; y < y0 + 3; y++) for (let x = 2; x < 30; x++) px(d, x, y, mul([166, 124, 70], (y === y0 ? 1.12 : y === y0 + 2 ? 0.72 : 1) * (0.92 + r() * 0.16)));
+  });
+  function doorPanel(d, r, top) {
+    boards(d, r, [150, 108, 60]);
+    frame(d, 2, [96, 66, 36], r);
+    if (top) {
+      for (const [x0, y0] of [[6, 6], [18, 6], [6, 16], [18, 16]]) { rect(d, x0, y0, x0 + 7, y0 + 7, [0, 0, 0]); for (let y = y0; y <= y0 + 7; y++) for (let x = x0; x <= x0 + 7; x++) px(d, x, y, [150, 108, 60], 0); }
+    } else {
+      rect(d, 6, 6, 25, 24, [128, 90, 48], r); frame(d, 2, [96, 66, 36], r);
+      for (let x = 6; x <= 25; x++) { tint(d, x, 6, 0.7); tint(d, x, 24, 1.15); }
+    }
+    rect(d, 25, top ? 27 : 2, 27, top ? 30 : 5, [60, 60, 64]);
+  }
+  tile('door_top', (d, r) => doorPanel(d, r, true));
+  tile('door_bottom', (d, r) => doorPanel(d, r, false));
+  tile('door_item', (d, r) => {
+    rect(d, 9, 3, 22, 28, [150, 108, 60], r);
+    for (const [x0, y0] of [[11, 5], [17, 5]]) rect(d, x0, y0, x0 + 3, y0 + 5, [190, 220, 232]);
+    rect(d, 11, 14, 20, 26, [128, 90, 48], r);
+    rect(d, 19, 15, 20, 16, [60, 60, 64]);
+    finish(d);
+  });
+  tile('bed_head', (d, r) => { surface(d, r, [236, 236, 232], 0.06, 0.04); frame(d, 2, [200, 200, 196], r); });
+  tile('bed_foot', (d, r) => { surface(d, r, [176, 44, 44], 0.1, 0.06); for (let y = 6; y < S; y += 8) for (let x = 0; x < S; x++) tint(d, x, y, 0.85); });
+  tile('bed_side', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, [0, 0, 0], 0);
+    rect(d, 0, 14, 31, 19, [176, 44, 44], r); rect(d, 0, 20, 31, 25, [150, 110, 62], r);
+    rect(d, 0, 26, 5, 31, [112, 80, 42], r); rect(d, 26, 26, 31, 31, [112, 80, 42], r);
+  });
+  tile('bed_item', (d, r) => {
+    poly(d, [[3, 14], [22, 9], [29, 13], [10, 19]], [176, 44, 44], r);
+    poly(d, [[20, 9.5], [26, 8], [29, 13], [23, 14.5]], [236, 236, 232]);
+    poly(d, [[3, 14], [10, 19], [10, 24], [3, 19]], [140, 100, 56]); poly(d, [[10, 19], [29, 13], [29, 18], [10, 24]], [112, 80, 42]);
+    finish(d);
+  });
+  tile('xp', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, mix([240, 255, 120], [90, 220, 40], Math.min(1, Math.hypot(x - 15.5, y - 15.5) / 20)));
+  });
+
+  // --------------------------------------------- buckets, armour and friends ---
+  function bucket(fill) {
+    return (d, r) => {
+      poly(d, [[7, 9], [25, 9], [22, 26], [10, 26]], [200, 204, 212], r);
+      poly(d, [[7, 9], [25, 9], [24, 12], [8, 12]], fill || [120, 124, 132]);
+      line(d, 7, 9, 16, 3, 1.4, [150, 154, 162]); line(d, 16, 3, 25, 9, 1.4, [150, 154, 162]);
+      finish(d);
+    };
+  }
+  tile('bucket', bucket());
+  tile('water_bucket', bucket([60, 120, 220]));
+  tile('lava_bucket', bucket([250, 130, 30]));
+  tile('bone_meal', (d, r) => { blob(d, 16, 20, 10, 6, [232, 228, 214], r, 0.2); blob(d, 14, 15, 5, 4, [244, 240, 228], r, 0.2); speckle(d, r, 20, 0.85); finish(d); });
+  tile('flint_steel', d => {
+    poly(d, [[5, 9], [13, 5], [16, 14], [8, 17]], [64, 64, 70]);
+    for (let t = 0; t <= 1; t += 0.03) stamp(d, 16 + Math.cos(t * 4.2 - 0.9) * 7, 19 + Math.sin(t * 4.2 - 0.9) * 7, 2.4, [200, 204, 212]);
+    finish(d);
+  });
+  tile('shield', (d, r) => {
+    poly(d, [[7, 4], [25, 4], [25, 19], [16, 29], [7, 19]], [150, 108, 60], r);
+    for (let y = 5; y < 26; y += 5) for (let x = 8; x < 25; x++) if (get(d, x, y)[0]) tint(d, x, y, 0.75);
+    rect(d, 14, 4, 17, 27, [200, 204, 212], r); rect(d, 7, 10, 25, 12, [200, 204, 212], r);
+    finish(d);
+  });
+  const ARMOR_COLORS = { leather: [150, 92, 52], iron: [222, 224, 230], gold: [248, 208, 70], crystal: [98, 226, 238] };
+  CC.ARMOR_MATERIALS = Object.keys(ARMOR_COLORS);
+  const ARMOR_SHAPES = {
+    helmet: [[[8, 13], [10, 7], [22, 7], [24, 13], [24, 23], [20, 23], [20, 17], [12, 17], [12, 23], [8, 23]]],
+    chestplate: [[[5, 6], [11, 6], [13, 9], [19, 9], [21, 6], [27, 6], [29, 13], [24, 15], [24, 27], [8, 27], [8, 15], [3, 13]]],
+    leggings: [[[9, 5], [23, 5], [24, 27], [18, 27], [16, 13], [14, 27], [8, 27]]],
+    boots: [[[6, 9], [12, 9], [12, 19], [14, 21], [14, 25], [5, 25], [5, 19]], [[20, 9], [26, 9], [27, 19], [27, 25], [18, 25], [18, 21], [20, 19]]],
+  };
+  CC.ARMOR_PIECES = Object.keys(ARMOR_SHAPES);
+  for (const mat of CC.ARMOR_MATERIALS) for (const piece of CC.ARMOR_PIECES) {
+    tile(mat + '_' + piece, (d, r) => {
+      for (const p of ARMOR_SHAPES[piece]) poly(d, p, ARMOR_COLORS[mat], r);
+      if (piece === 'chestplate') line(d, 16, 10, 16, 26, 1, mul(ARMOR_COLORS[mat], 0.75));
+      if (piece === 'helmet') line(d, 10, 12, 22, 12, 1, mul(ARMOR_COLORS[mat], 1.2));
+      finish(d);
+    });
+  }
+
   // ------------------------------------------------------------ painting ---
   function paint(t, i) {
     const d = new Uint8ClampedArray(S * S * 4);
@@ -873,8 +996,8 @@
     c.width = c.height = 96;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    if (id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3) {           // items, plants, torches: flat sprite
-      g.drawImage(CC.tileCanvas(id >= 256 ? CC.ITEMS[id].tile : CC.TEX_SIDE[id]), 4, 4, 88, 88);
+    if (CC.isFlat(id)) {                                                   // items, plants, torches, doors: flat sprite
+      g.drawImage(CC.tileCanvas(CC.flatTile(id)), 4, 4, 88, 88);
     } else {
       // Isometric cube: top, the -z face (a block's front) on the left, +x on the right.
       const k = 42 / S, h = 21 / S, f = id * 6;
@@ -896,11 +1019,13 @@
     heart: ['.##...##.', '#++#.#@@#', '#+@@#@@@#', '#@@@@@@@#', '.#@@@@@#.', '..#@@@#..', '...#@#...', '....#....'],
     food: ['....####.', '...#+@@@#', '..#+@@@@#', '..#@@@@@#', '.#@@@@@#.', '#o#@@@#..', '#oo###...', '.##......'],
     air: ['..###....', '.#ooo#...', '#o+oo#...', '#o+ooo#..', '#ooooo#..', '.#ooo#...', '..###....'],
+    armor: ['##.....##', '#+#####@#', '#+@@@@@@#', '.#+@@@@#.', '.#@@@@@#.', '.#@@@@@#.', '.#@@@@@#.', '..#####..'],
   };
   const HUD_COLORS = {
     heart: { '@': [220, 30, 36], '+': [255, 160, 160], empty: [44, 22, 22] },
     food: { '@': [184, 96, 44], '+': [236, 160, 100], 'o': [236, 230, 214], empty: [52, 36, 26] },
     air: { 'o': [96, 168, 240], '+': [236, 248, 255] },
+    armor: { '@': [196, 200, 210], '+': [244, 246, 250], empty: [50, 50, 56] },
   };
   const hudCache = {};
   CC.hudIcon = function (kind, fill) {

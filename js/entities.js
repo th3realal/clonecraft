@@ -11,11 +11,13 @@
   const I = CC.I;
 
   // ------------------------------------------------------------- physics ---
-  function boxHits(world, x, y, z, hw, h) {
+  // pass: true lets the box through doors (villagers open them).
+  function boxHits(world, x, y, z, hw, h, pass) {
     const x0 = Math.floor(x - hw), x1 = Math.floor(x + hw), y0 = Math.floor(y), y1 = Math.floor(y + h);
     const z0 = Math.floor(z - hw), z1 = Math.floor(z + hw);
     for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) for (let bx = x0; bx <= x1; bx++) {
-      if (CC.SOLID[world.get(bx, by, bz)]) return true;
+      const id = world.get(bx, by, bz);
+      if (CC.SOLID[id] && !(pass && CC.DOOR[id])) return true;
     }
     return false;
   }
@@ -28,38 +30,40 @@
     for (let i = 0; i < n; i++) {
       if (dy) {
         e.y += dy;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
           if (dy < 0) { e.y = Math.floor(e.y) + 1 + E; e.onGround = true; } else e.y = Math.floor(e.y + e.h) - e.h - E;
           e.vy = 0; dy = 0;
         }
       }
       if (dx) {
         e.x += dx;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
           e.x = dx > 0 ? Math.floor(e.x + e.hw) - e.hw - E : Math.floor(e.x - e.hw) + 1 + e.hw + E;
           e.vx = 0; dx = 0; wall = true;
         }
       }
       if (dz) {
         e.z += dz;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h)) {
+        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
           e.z = dz > 0 ? Math.floor(e.z + e.hw) - e.hw - E : Math.floor(e.z - e.hw) + 1 + e.hw + E;
           e.vz = 0; dz = 0; wall = true;
         }
       }
     }
-    if (!e.onGround && e.vy <= 0 && boxHits(world, e.x, e.y - 0.02, e.z, e.hw, e.h)) e.onGround = true;
+    if (!e.onGround && e.vy <= 0 && boxHits(world, e.x, e.y - 0.02, e.z, e.hw, e.h, e.pass)) e.onGround = true;
     return wall;
   }
   CC.boxHits = boxHits;
 
   // Rough light level at a point: [sky 0-1, lamp 0-1]. Used to shade mobs and items.
-  function lightAt(world, x, y, z) {
+  // lamps: false skips the search for nearby torches when the spot is in open daylight (the common case).
+  function lightAt(world, x, y, z, lamps) {
     const bx = Math.floor(x), by = Math.floor(y + 0.5), bz = Math.floor(z);
     let sky = 1;
     for (let yy = by + 1; yy < H; yy++) if (CC.OPAQUE[world.get(bx, yy, bz)]) { sky = 0.3; break; }
     let lamp = 0;
-    for (let dy = -6; dy <= 6; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+    if (sky === 1 && lamps === false) return [1, 0];
+    for (let dy = -4; dy <= 4; dy++) for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
       const e = CC.EMIT[world.get(bx + dx, by + dy, bz + dz)];
       if (e) lamp = Math.max(lamp, (e - Math.abs(dx) - Math.abs(dy) - Math.abs(dz)) / 15);
     }
@@ -79,6 +83,29 @@
   }
   CC.sees = sees;
   const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+
+  // ------------------------------------------------------- draw records ---
+  // Everything here is drawn every frame, so nothing is allocated per frame:
+  // draw records (and their matrices) come from a pool that is reused, and
+  // matrices are built in place with the M.at / M.move / M.turn / M.grow helpers.
+  const pool = [];
+  let used = 0;
+  function record(out, light, hurt, flash) {
+    let r = pool[used];
+    if (!r) r = pool[used] = { mesh: null, model: new Float32Array(16), light: null, hurt: 0, flash: 0 };
+    used++;
+    r.light = light; r.hurt = hurt || 0; r.flash = flash || 0;
+    out.push(r);
+    return r;
+  }
+  const BASE = new Float32Array(16);
+  const LIGHT_GLOW = [1, 1], LIGHT_DIM = [1, 0.3], LIGHT_TNT = [1, 0.4];
+  const meshCache = new Map();
+  function cubeMesh(renderer, key, size, tile) {
+    let m = meshCache.get(key);
+    if (!m) meshCache.set(key, m = renderer.boxMesh(key, size, size, size, [tile, tile, tile, tile, tile, tile]));
+    return m;
+  }
 
   // --------------------------------------------------------------- models ---
   const T = n => { if (CC.TILE[n] === undefined) throw new Error('Unknown tile: ' + n); return CC.TILE[n]; };
@@ -239,6 +266,7 @@
       this.attackCD = 0; this.aggro = false; this.burnT = 0; this.peak = y;
       this.light = [1, 0]; this.lightT = Math.random() * 0.5; this.sky = true;
       this.target = null; this.revenge = null;
+      this.pass = !!this.def.settler;            // settlers walk through doors
       this.age = 0;                  // negative while a baby; counts up to 0, then it's grown
       this.love = 0; this.breedCD = 0;
       this.fuse = 0; this.stuck = 0; this.lastX = x; this.lastZ = z; this.detour = 0;
@@ -257,7 +285,7 @@
       if (this.age < 0 && (this.age += dt) >= 0) { this.age = 0; this.hw = d.w / 2; this.h = d.h; }
       if ((this.lightT -= dt) <= 0) {
         this.lightT = 0.5;
-        this.light = lightAt(w, this.x, this.y + this.h * 0.6, this.z);
+        this.light = lightAt(w, this.x, this.y + this.h * 0.6, this.z, ctx.isNight());
         this.sky = CC.openSky(w, this.x, this.y + this.h, this.z);
         if (this.love > 0) ctx.particles('heart_p', this.x, this.y + this.h, this.z, 1, 0.6);
       }
@@ -474,7 +502,9 @@
       const grip = Math.min(1, (this.knock > 0 ? 1 : this.onGround ? 10 : d.hop ? 6 : 2) * dt);
       this.vx += (fx - this.vx) * grip;
       this.vz += (fz - this.vz) * grip;
-      this.inWater = w.get(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z)) === B.WATER;
+      const at = w.get(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z));
+      this.inWater = at === B.WATER;
+      if (at === B.LAVA && !this.dead && (this.lavaT = (this.lavaT || 0) + dt) > 0.5) { this.lavaT = 0; this.invuln = 0; this.damage(4, null, ctx); }
       this.vy -= 30 * dt;
       if (this.inWater) this.vy = Math.min(this.vy + 44 * dt, 2.2);
       if (d.flutter && !this.onGround) this.vy = Math.max(this.vy, -3);
@@ -526,10 +556,11 @@
     // Draw calls for this mob. cam: camera position.
     draws(cam, renderer, out) {
       const d = this.def;
-      let base = M.mul(M.translate(this.x - cam.x, this.y - cam.y - (this.sitting ? 0.18 : 0), this.z - cam.z), M.rotY(this.yaw));
-      if (this.dead) base = M.mul(base, M.rotZ(Math.min(1, this.dead * 4) * Math.PI / 2));
-      if (this.baby) base = M.mul(base, M.scale(0.5));
-      if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; base = M.mul(base, [s, 0, 0, 0, 0, 1 + this.fuse * 0.05, 0, 0, 0, 0, s, 0, 0, 0, 0, 1]); }
+      M.at(BASE, this.x - cam.x, this.y - cam.y - (this.sitting ? 0.18 : 0), this.z - cam.z);
+      M.turnY(BASE, this.yaw);
+      if (this.dead) M.turnZ(BASE, Math.min(1, this.dead * 4) * Math.PI / 2);
+      if (this.baby) M.grow(BASE, 0.5, 0.5, 0.5);
+      if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; M.grow(BASE, s, 1 + this.fuse * 0.05, s); }
       const sw = Math.sin(this.phase) * 0.8 * this.walk, hurt = this.hurt > 0 || this.dead ? 1 : 0;
       const flash = this.fuse > 0 && Math.floor(this.fuse * 6) % 2 ? 1 : 0;
       for (const part of d.parts) {
@@ -553,15 +584,19 @@
           if (a === 'body') rx -= 0.35;
           if (a === 'tail') rx += 0.8;
         }
-        let m = M.mul(base, M.translate(part.p[0] / 16, part.p[1] / 16, part.p[2] / 16));
-        if (this.baby && a === 'head') m = M.mul(m, M.scale(1.4));
-        if (ry) m = M.mul(m, M.rotY(ry));
-        if (rx) m = M.mul(m, M.rotX(rx));
-        if (rz) m = M.mul(m, M.rotZ(rz));
-        m = M.mul(m, M.translate(part.f[0] / 16, part.f[1] / 16, part.f[2] / 16));
-        const tiles = typeof part.t === 'function' ? part.t(this) : part.t;
-        const key = this.type + '.' + part.n + (typeof part.t === 'function' ? '.' + tiles.join('-') : '');
-        out.push({ mesh: renderer.boxMesh(key, part.s[0], part.s[1], part.s[2], tiles), model: new Float32Array(m), light: this.light, hurt, flash });
+        const r = record(out, this.light, hurt, flash), m = r.model;
+        m.set(BASE);
+        M.move(m, part.p[0] / 16, part.p[1] / 16, part.p[2] / 16);
+        if (this.baby && a === 'head') M.grow(m, 1.4, 1.4, 1.4);
+        if (ry) M.turnY(m, ry);
+        if (rx) M.turnX(m, rx);
+        if (rz) M.turnZ(m, rz);
+        M.move(m, part.f[0] / 16, part.f[1] / 16, part.f[2] / 16);
+        // Each part's mesh is built once and remembered (per outfit, for parts whose tiles depend on the mob).
+        if (typeof part.t === 'function') {
+          const variant = this.prof || '';
+          r.mesh = (part.meshes || (part.meshes = {}))[variant] || (part.meshes[variant] = renderer.boxMesh(this.type + '.' + part.n + '.' + variant, part.s[0], part.s[1], part.s[2], part.t(this)));
+        } else r.mesh = part.mesh || (part.mesh = renderer.boxMesh(this.type + '.' + part.n, part.s[0], part.s[1], part.s[2], part.t));
       }
     }
 
@@ -620,17 +655,18 @@
         return true;
       }
       this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
-      if ((this.lt = (this.lt || 0) - dt) <= 0) { this.lt = 0.5; this.light = lightAt(w, this.x, this.y, this.z); }
+      if ((this.lt = (this.lt || 0) - dt) <= 0) { this.lt = 0.5; this.light = lightAt(w, this.x, this.y, this.z, ctx.isNight()); }
       return this.y > -20 && this.age < 30;
     }
     draws(cam, renderer, out) {
       const h = Math.hypot(this.vx, this.vz);
       if (!this.stuck) { this.yaw = Math.atan2(-this.vx, -this.vz); this.pitch = Math.atan2(this.vy, h); }
-      let m = M.mul(M.translate(this.x - cam.x, this.y - cam.y, this.z - cam.z), M.rotY(this.yaw));
-      m = M.mul(m, M.rotX(this.pitch));
-      m = M.mul(m, M.translate(-0.5 / 16, -0.5 / 16, -8 / 16));
-      const t = T('log_side');
-      out.push({ mesh: renderer.boxMesh('arrow', 1, 1, 9, [t, t, t, t, t, T('flint')]), model: new Float32Array(m), light: this.light, hurt: 0 });
+      const r = record(out, this.light), m = r.model;
+      M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
+      M.turnY(m, this.yaw); M.turnX(m, this.pitch);
+      M.move(m, -0.5 / 16, -0.5 / 16, -8 / 16);
+      if (!meshCache.has('arrow')) { const t = T('log_side'); meshCache.set('arrow', renderer.boxMesh('arrow', 1, 1, 9, [t, t, t, t, t, T('flint')])); }
+      r.mesh = meshCache.get('arrow');
     }
   }
   function rayBox(ox, oy, oz, dx, dy, dz, maxT, x0, y0, z0, x1, y1, z1) {
@@ -665,11 +701,67 @@
     }
     draws(cam, renderer, out) {
       const s = this.size * (this.tile === 'smoke' ? 0.6 + (1 - this.life / this.max) * 1.4 : this.life / this.max);
-      let m = M.translate(this.x - cam.x, this.y - cam.y, this.z - cam.z);
-      m = M.mul(m, M.scale(s / 16));
-      m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
+      const r = record(out, this.tile === 'spark' ? LIGHT_GLOW : LIGHT_DIM), m = r.model;
+      M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
+      M.grow(m, s / 16, s / 16, s / 16);
+      M.move(m, -0.5, -0.5, -0.5);
       const t = typeof this.tile === 'number' ? this.tile : T(this.tile);
-      out.push({ mesh: renderer.boxMesh('p' + t, 1, 1, 1, [t, t, t, t, t, t]), model: new Float32Array(m), light: [1, this.tile === 'spark' ? 1 : 0.3], hurt: 0 });
+      r.mesh = cubeMesh(renderer, 'p' + t, 1, t);
+    }
+  }
+
+  // ------------------------------------------------- experience and TNT ---
+  // Glowing orbs that drift toward the player and add experience when touched.
+  class Orb {
+    constructor(x, y, z, value) {
+      this.x = x; this.y = y; this.z = z; this.value = value; this.age = 0;
+      const a = Math.random() * TAU;
+      this.vx = Math.cos(a) * 2; this.vz = Math.sin(a) * 2; this.vy = 3 + Math.random() * 2;
+      this.hw = 0.1; this.h = 0.2; this.onGround = false;
+    }
+    update(ctx, dt) {
+      this.age += dt;
+      const p = ctx.player, dx = p.x - this.x, dy = p.y + 0.9 - this.y, dz = p.z - this.z, d = Math.hypot(dx, dy, dz);
+      if (ctx.alive() && d < 7 && this.age > 0.4) {
+        const pull = (1 - d / 7) * 40 * dt;
+        this.vx += dx / d * pull; this.vy += dy / d * pull + 18 * dt * (1 - d / 7); this.vz += dz / d * pull;
+        if (d < 1.1) { ctx.addXp(this.value); return false; }
+      }
+      this.vy -= 18 * dt;
+      const f = Math.pow(this.onGround ? 0.01 : 0.5, dt);
+      this.vx *= f; this.vz *= f;
+      moveBox(ctx.world, this, this.vx * dt, this.vy * dt, this.vz * dt);
+      return this.age < 300;
+    }
+    draws(cam, renderer, out) {
+      const s = 0.14 + Math.min(0.12, this.value * 0.01) + Math.sin(this.age * 6) * 0.02, t = T('xp');
+      const r = record(out, LIGHT_GLOW), m = r.model;
+      M.at(m, this.x - cam.x, this.y - cam.y + 0.15, this.z - cam.z);
+      M.turnY(m, this.age * 2);
+      M.grow(m, s, s, s);
+      M.move(m, -0.5, -0.5, -0.5);
+      r.mesh = cubeMesh(renderer, 'xp', 16, t);
+    }
+  }
+  // Lit TNT: falls, flashes, then explodes.
+  class Primed {
+    constructor(x, y, z, fuse) {
+      this.x = x; this.y = y; this.z = z; this.fuse = fuse; this.vx = 0; this.vy = 4; this.vz = 0;
+      this.hw = 0.49; this.h = 0.98; this.onGround = false;
+    }
+    update(ctx, dt) {
+      this.vy -= 30 * dt;
+      moveBox(ctx.world, this, 0, this.vy * dt, 0);
+      if ((this.fuse -= dt) <= 0) { ctx.explode(this.x, this.y + 0.5, this.z, 4, null); return false; }
+      return true;
+    }
+    draws(cam, renderer, out) {
+      const s = this.fuse < 0.4 ? 1 + (0.4 - this.fuse) * 0.5 : 1;
+      const r = record(out, LIGHT_TNT, 0, Math.floor(this.fuse * 5) % 2), m = r.model;
+      M.at(m, this.x - cam.x, this.y - cam.y + 0.49 * (1 - s), this.z - cam.z);
+      M.grow(m, s, s, s);
+      M.move(m, -0.5, 0, -0.5);
+      r.mesh = renderer.handMesh(B.TNT);
     }
   }
 
@@ -686,7 +778,7 @@
       this.age += dt; this.delay -= dt;
       if (this.age > 300) return false;
       if ((this.lightT -= dt) <= 0) {
-        this.lightT = 1; this.light = lightAt(w, this.x, this.y, this.z);
+        this.lightT = 2; this.light = lightAt(w, this.x, this.y, this.z, ctx.isNight());
         // Matching items lying close together merge into one stack.
         for (const o of ents.drops) {
           if (o !== this && o.stack.count && o.stack.id === this.stack.id && (o.stack.dmg || 0) === (this.stack.dmg || 0) &&
@@ -711,21 +803,22 @@
       return true;
     }
     draws(cam, renderer, out) {
-      const id = this.stack.id, flat = id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3;
+      const id = this.stack.id, flat = CC.isFlat(id);
       const copies = this.stack.count > 16 ? 3 : this.stack.count > 1 ? 2 : 1;
       for (let k = 0; k < copies; k++) {
-        let m = M.translate(this.x - cam.x + k * 0.07, this.y - cam.y + 0.12 + Math.sin(this.age * 2.2 + this.spin) * 0.06 + k * 0.05, this.z - cam.z + k * 0.05);
-        m = M.mul(m, M.rotY(this.age * 1.6 + this.spin));
-        m = M.mul(m, M.scale(flat ? 0.4 : 0.25));
-        m = M.mul(m, M.translate(-0.5, 0, -0.5));
-        out.push({ mesh: renderer.handMesh(id), model: new Float32Array(m), light: this.light, hurt: 0 });
+        const r = record(out, this.light), m = r.model, s = flat ? 0.4 : 0.25;
+        M.at(m, this.x - cam.x + k * 0.07, this.y - cam.y + 0.12 + Math.sin(this.age * 2.2 + this.spin) * 0.06 + k * 0.05, this.z - cam.z + k * 0.05);
+        M.turnY(m, this.age * 1.6 + this.spin);
+        M.grow(m, s, s, s);
+        M.move(m, -0.5, 0, -0.5);
+        r.mesh = renderer.handMesh(id);
       }
     }
   }
 
   // -------------------------------------------------------------- manager ---
   CC.Entities = class {
-    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.spawnT = 2; }
+    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.orbs = []; this.primed = []; this.out = []; this.spawnT = 2; }
 
     update(ctx, dt, radius) {
       const p = ctx.player, r2 = radius * radius;
@@ -737,6 +830,8 @@
       this.drops = this.drops.filter(d => !near(d) || d.update(ctx, dt, this));
       this.arrows = this.arrows.filter(a => !near(a) || a.update(ctx, dt, this));
       this.parts = this.parts.filter(q => q.update(ctx, dt));
+      this.orbs = this.orbs.filter(o => !near(o) || o.update(ctx, dt));
+      this.primed = this.primed.filter(t => t.update(ctx, dt));
       if ((this.spawnT -= dt) <= 0) { this.spawnT = 1; this.spawn(ctx, radius); }
     }
 
@@ -746,6 +841,11 @@
     }
     addMob(type, x, y, z) { const m = new Mob(type, x, y, z); (this.updating ? this.born : this.mobs).push(m); return m; }
     addArrow(x, y, z, vx, vy, vz, shooter, crit) { this.arrows.push(new Arrow(x, y, z, vx, vy, vz, shooter, crit)); }
+    // Drop experience as a few orbs (bigger amounts make bigger orbs).
+    addXp(x, y, z, amount) {
+      for (const v of [11, 7, 3, 1]) while (amount >= v && this.orbs.length < 200) { this.orbs.push(new Orb(x, y, z, v)); amount -= v; }
+    }
+    addPrimed(x, y, z, fuse) { this.primed.push(new Primed(x, y, z, fuse)); }
     particles(tile, x, y, z, n, spread, size) {
       for (let i = 0; i < n && this.parts.length < 400; i++) this.parts.push(new Particle(tile, x, y, z, spread || 1, size));
     }
@@ -816,7 +916,7 @@
             if (CC.openSky(w, x, y + 1, z)) continue;
           }
           if (!CC.SOLID[w.get(x, y, z)] || !free(x, y + 1, z)) continue;
-          if (lightAt(w, x, y + 1, z)[1] > 0.5) continue;  // too close to a torch or lamp
+          if (lightAt(w, x, y + 1, z, true)[1] > 0.5) continue;  // too close to a torch or lamp
           if (Math.hypot(x - p.x, z - p.z) < 20) continue;
           const roll = Math.random();
           this.addMob(roll < 0.3 ? 'shambler' : roll < 0.58 ? 'archer' : roll < 0.82 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);
@@ -837,9 +937,11 @@
     }
 
     draws(cam, renderer, radius) {
-      const out = [], r2 = radius * radius;
-      for (const list of [this.mobs, this.drops, this.arrows, this.parts]) {
-        for (const e of list) if ((e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < r2) e.draws(cam, renderer, out);
+      const out = this.out || (this.out = []), r2 = radius * radius;
+      out.length = 0; used = 0;
+      for (let k = 0; k < 6; k++) {
+        const list = k === 0 ? this.mobs : k === 1 ? this.drops : k === 2 ? this.arrows : k === 3 ? this.parts : k === 4 ? this.orbs : this.primed;
+        for (let i = 0; i < list.length; i++) { const e = list[i]; if ((e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < r2) e.draws(cam, renderer, out); }
       }
       return out;
     }

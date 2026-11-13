@@ -147,7 +147,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       this.iboQuads = 0;
       this.visible = [];
       this.drawn = 0;
-      this.scale = 1;            // Options > Video > Render Scale
+      this.scale = 1; this.calls = 0; this.quads = 0;            // Options > Video > Render Scale
       this.handMeshes = new Map();
       this.boxes = new Map();
       this.IDENT = new Float32Array(CC.mat4.identity());
@@ -200,8 +200,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       let m = this.handMeshes.get(id);
       if (m) return m;
       const lamp = id < 256 ? CC.EMIT[id] * 4 : 0;
-      if (id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3) {   // items, plants, torches: one flat card, both sides
-        const t = id >= 256 ? CC.ITEMS[id].tile : CC.TEX_SIDE[id], v = new Uint32Array(16);
+      if (CC.isFlat(id)) {                              // items, plants, torches, doors: one flat card, both sides
+        const t = CC.flatTile(id), v = new Uint32Array(16);
         const quad = [[0, 0, 0, 16], [16, 0, 16, 16], [16, 16, 16, 0], [0, 16, 0, 0]];
         let n = 0;
         for (const order of [[0, 1, 2, 3], [3, 2, 1, 0]]) for (const k of order) {
@@ -351,6 +351,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       }
       vis.sort((a, b) => a.dist - b.dist);
       this.drawn = vis.length;
+      this.calls = 2; this.quads = 0;        // counted for the F3 profiler
 
       // --- solid terrain, near to far. Back faces are skipped (never visible). ---
       const T = this.terrain;
@@ -380,6 +381,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.uniform3f(T.u.uOrigin, c.ox, -cam.y, c.oz);
         gl.bindVertexArray(c.mesh.solid.vao);
         gl.drawElements(gl.TRIANGLES, c.mesh.solid.count, gl.UNSIGNED_INT, 0);
+        this.calls++; this.quads += c.mesh.solid.count / 6;
       }
 
       // --- mobs and dropped items ---
@@ -392,6 +394,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
           gl.uniform1f(T.u.uFlash, e.flash || 0);
           gl.bindVertexArray(e.mesh.vao);
           gl.drawElements(gl.TRIANGLES, e.mesh.count, gl.UNSIGNED_INT, 0);
+          this.calls++; this.quads += e.mesh.count / 6;
         }
         gl.uniformMatrix4fv(T.u.uModel, false, this.IDENT);
         gl.uniform2f(T.u.uLightScale, 1, 1);
@@ -424,6 +427,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.uniform3f(T.u.uOrigin, c.ox, -cam.y, c.oz);
         gl.bindVertexArray(c.mesh.clear.vao);
         gl.drawElements(gl.TRIANGLES, c.mesh.clear.count, gl.UNSIGNED_INT, 0);
+        this.calls++; this.quads += c.mesh.clear.count / 6;
       }
 
       // --- highlighted block + break animation ---
@@ -453,7 +457,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.disable(gl.BLEND);
         gl.enable(gl.CULL_FACE);
         const s = Math.sin(hand.swing * Math.PI), id = hand.id;
-        const flat = id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3;
+        const flat = !!id && CC.isFlat(id);
         const eat = hand.eat ? Math.min(1, hand.eat * 4) : 0, chew = hand.eat ? Math.abs(Math.sin(hand.eat * 30)) * 0.04 : 0;
         let m = M.perspective(1.05, w / h, 0.05, 10);
         m = M.mul(m, M.translate(0.62 - eat * 0.5, -0.58 + hand.bob - s * 0.12 + eat * 0.25 - chew, -1.25 - s * 0.25 + eat * 0.2));
@@ -467,8 +471,9 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
           mesh = this.boxMesh('arm', 4, 12, 4, [t, t, t, t, t, t]);
         } else if (flat) {
           const tool = id >= 256 && CC.ITEMS[id].tool, draw = hand.draw || 0;
+          if (hand.block) m = M.mul(m, M.translate(-0.42 * hand.block, 0.22 * hand.block, 0.3 * hand.block));   // shield raised in front
           if (draw) m = M.mul(m, M.translate(-0.45 * Math.min(1, draw * 3), 0.12, 0.25 * draw + Math.sin(draw * 40) * 0.004 * draw));
-          m = M.mul(m, M.rotY(-1.2 - eat * 0.3 + (draw ? 0.9 : 0)));
+          m = M.mul(m, M.rotY(-1.2 - eat * 0.3 + (draw ? 0.9 : 0) + (hand.block || 0) * 1.1));
           m = M.mul(m, M.rotZ(tool ? -0.15 - s * 0.9 : 0.15 - s * 0.6));
           m = M.mul(m, M.scale(tool ? 0.62 : 0.5));
           m = M.mul(m, M.translate(-0.5, -0.25, -0.5));

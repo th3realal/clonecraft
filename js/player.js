@@ -89,16 +89,20 @@
       if (this.collides()) { this.y = Math.floor(this.y) + 1 + EPS; this.vy = 0; }   // stuck inside a block: pop up
 
       const fx = Math.floor(this.x), fz = Math.floor(this.z);
-      this.inWater = w.get(fx, Math.floor(this.y + 0.1), fz) === B.WATER || w.get(fx, Math.floor(this.y + 0.9), fz) === B.WATER;
+      const feet = w.get(fx, Math.floor(this.y + 0.1), fz), waist = w.get(fx, Math.floor(this.y + 0.9), fz);
+      this.inWater = feet === B.WATER || waist === B.WATER;
+      this.inLava = feet === B.LAVA || waist === B.LAVA;
       this.headInWater = w.get(fx, Math.floor(this.y + this.eye), fz) === B.WATER;
-      const swimming = this.inWater && !this.flying;
+      this.onLadder = !this.flying && !!(CC.CLIMB[feet] || CC.CLIMB[waist]);
+      const swimming = (this.inWater || this.inLava) && !this.flying;
 
       let mx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0), mz = (inp.fwd ? 1 : 0) - (inp.back ? 1 : 0);
       const len = Math.hypot(mx, mz);
       if (len > 0) { mx /= len; mz /= len; }
       this.sprinting = inp.sprint && mz > 0 && !inp.sneak && inp.canSprint !== false;
       let speed = this.flying ? (inp.sprint ? 24 : 11) : inp.sneak ? 1.5 : this.sprinting ? 5.8 : 4.3;
-      if (swimming) speed *= 0.55;
+      if (swimming) speed *= this.inLava ? 0.3 : 0.55;
+      if (this.onLadder) speed = Math.min(speed, 2.2);
       if (inp.slow) speed *= 0.35;                  // eating
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
       const wx = (mx * c - mz * s) * speed, wz = (-mx * s - mz * c) * speed;
@@ -114,6 +118,11 @@
         this.vy -= 10 * dt;
         this.vy *= Math.max(0, 1 - 3 * dt);
         if (inp.jump) this.vy = Math.min(this.vy + 34 * dt, 4);
+      } else if (this.onLadder) {
+        // Ladders: walk into them or hold jump to climb; sneak to hang on; otherwise slide down slowly.
+        this.vy = Math.max(-3, this.vy - 30 * dt);
+        if (inp.jump || (this.wallHit && (mx || mz))) this.vy = 2.4;
+        else if (inp.sneak && this.vy < 0) this.vy = 0;
       } else {
         this.vy = Math.max(-60, this.vy - 30 * dt);
         if (inp.jump && this.onGround) { this.vy = 8.7; this.jumped = true; }
@@ -128,11 +137,12 @@
         if (!this.groundAt(this.x + mdx, this.z + mdz)) { mdz = 0; this.vz = 0; }
       }
       const wall = this.move(mdx, this.vy * dt, mdz);
+      this.wallHit = wall;
       if (wall && swimming && inp.jump) this.vy = Math.max(this.vy, 6.5);    // climb out of water
       if (this.onGround && this.flying) this.flying = false;
 
       let damage = 0;
-      if (this.flying || this.inWater) this.fallPeak = this.y;
+      if (this.flying || this.inWater || this.inLava || this.onLadder) this.fallPeak = this.y;
       else if (this.onGround) {
         const fell = this.fallPeak - this.y;
         if (fell > 3.5) damage = Math.floor(fell - 3);
@@ -155,7 +165,8 @@
 
   // Walk a ray through the block grid and return the first block it hits, plus
   // the face it entered through (nx,ny,nz) - that is where a new block gets placed.
-  CC.raycast = function (world, ox, oy, oz, dx, dy, dz, maxDist) {
+  // liquids: true makes water and lava count as hits (used for buckets).
+  CC.raycast = function (world, ox, oy, oz, dx, dy, dz, maxDist, liquids) {
     let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
     const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
     const tdx = dx === 0 ? Infinity : Math.abs(1 / dx), tdy = dy === 0 ? Infinity : Math.abs(1 / dy), tdz = dz === 0 ? Infinity : Math.abs(1 / dz);
@@ -165,7 +176,7 @@
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = world.get(x, y, z);
-      if (id !== B.AIR && id !== B.WATER) return { x, y, z, nx, ny, nz, id, t };
+      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2)) return { x, y, z, nx, ny, nz, id, t };
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }

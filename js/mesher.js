@@ -145,7 +145,9 @@
 
   CC.mesher = {
     // Build (or rebuild) the mesh for one chunk and hand it to the renderer.
+    built: 0,          // how many chunk meshes have been built (shown in the F3 profiler)
     build(world, chunk, renderer) {
+      this.built++;
       light(world, chunk);
       on = 0; tn = 0;
       const maxY = Math.min(H - 1, chunk.maxY);
@@ -187,6 +189,27 @@
                   const j = f * 4 + k;
                   ob[on++] = CC.packA(x * 16 + 7 + cX[j] * 2, y * 16 + cY[j] * 10, z * 16 + 7 + cZ[j] * 2, FACES[f].shade);
                   ob[on++] = CC.packB(cU[j] ? 9 : 7, cV[j] ? v1 : v0, tex, s, l, 3);
+                }
+              }
+              continue;
+            }
+
+            if (shape === 4) {                  // custom boxes: doors, beds, ladders, wall torches
+              if (on + 48 > ob.length) ob = grow(ob);
+              const bx = CC.BOX[id], uv = CC.BOXUV[id];
+              const s = SKY[i] * 4, l = Math.max(BLK[i], EMIT[id]) * 4;
+              for (let f = 0; f < 6; f++) {
+                const tex = TEXF[id * 6 + f];
+                for (let k = 0; k < 4; k++) {
+                  const j = f * 4 + k;
+                  const px = cX[j] ? bx[3] : bx[0], py = cY[j] ? bx[4] : bx[1], pz = cZ[j] ? bx[5] : bx[2];
+                  let u, v;
+                  if (uv) { u = cU[j] ? uv[2] : uv[0]; v = f === 2 || f === 3 ? (cV[j] ? uv[1] + 2 : uv[1]) : (cV[j] ? uv[3] : uv[1]); }
+                  else if (f < 2) { u = pz; v = 16 - py; }
+                  else if (f < 4) { u = px; v = pz; }
+                  else { u = px; v = 16 - py; }
+                  ob[on++] = CC.packA(x * 16 + px, y * 16 + py, z * 16 + pz, FACES[f].shade);
+                  ob[on++] = CC.packB(u, v, tex, s, l, 3);
                 }
               }
               continue;

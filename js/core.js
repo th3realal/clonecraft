@@ -138,6 +138,35 @@ CC.mat4 = {
   identity() { return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; },
   translate(x, y, z) { return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]; },
   scale(s) { return [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1]; },
+  // In-place versions, for code that runs every frame (they change `m` and allocate nothing).
+  // at: reset m to "moved to (x, y, z)".  move / turnX / turnY / turnZ / grow: apply that step after what m already does.
+  at(m, x, y, z) {
+    m.fill(0);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    m[12] = x; m[13] = y; m[14] = z;
+  },
+  move(m, x, y, z) {
+    m[12] += m[0] * x + m[4] * y + m[8] * z;
+    m[13] += m[1] * x + m[5] * y + m[9] * z;
+    m[14] += m[2] * x + m[6] * y + m[10] * z;
+  },
+  grow(m, sx, sy, sz) {
+    m[0] *= sx; m[1] *= sx; m[2] *= sx;
+    m[4] *= sy; m[5] *= sy; m[6] *= sy;
+    m[8] *= sz; m[9] *= sz; m[10] *= sz;
+  },
+  turnX(m, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (let i = 0; i < 3; i++) { const y = m[4 + i], z = m[8 + i]; m[4 + i] = y * c + z * s; m[8 + i] = z * c - y * s; }
+  },
+  turnY(m, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (let i = 0; i < 3; i++) { const x = m[i], z = m[8 + i]; m[i] = x * c - z * s; m[8 + i] = x * s + z * c; }
+  },
+  turnZ(m, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (let i = 0; i < 3; i++) { const x = m[i], y = m[4 + i]; m[i] = x * c + y * s; m[4 + i] = y * c - x * s; }
+  },
   mul(a, b) {
     const o = new Array(16);
     for (let c = 0; c < 4; c++) {

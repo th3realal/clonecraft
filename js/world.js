@@ -18,6 +18,36 @@
     }
   };
 
+  // Build one tree (or cactus) standing on the block at (x, h, z). put(x, y, z, id, soft)
+  // places a block; soft = only into air. r2 (0..1) varies the height and shape.
+  // Used by world generation and by saplings growing.
+  CC.buildTree = function (put, x, h, z, kind, r2) {
+    if (kind === 'cactus') {
+      for (let k = 1; k <= 1 + ((r2 * 3) | 0); k++) put(x, h + k, z, B.CACTUS);
+    } else if (kind === 'pine') {
+      const th = 7 + ((r2 * 3) | 0), tip = h + th + 1;
+      for (let y = h + 3; y <= tip; y++) {
+        const k = tip - y, rad = k === 0 ? 0 : (k % 2 ? 1 : 2);
+        for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.abs(dx) + Math.abs(dz) <= (rad === 2 ? 3 : 1)) put(x + dx, y, z + dz, B.PINE_LEAVES, true);
+        }
+      }
+      for (let k = 1; k <= th; k++) put(x, h + k, z, B.LOG);
+    } else if (kind === 'pale') {
+      const th = 6 + ((r2 * 3) | 0), cy = h + th - 1;
+      for (let dy = -3; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dz * dz + dy * dy * 0.7 <= 4.6) put(x + dx, cy + dy, z + dz, B.PALE_LEAVES, true);
+      }
+      for (let k = 1; k <= th; k++) put(x, h + k, z, B.PALE_LOG);
+    } else {
+      const th = 4 + ((r2 * 3) | 0), cy = h + th, rr = 5.5 + r2 * 2.5;
+      for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dz * dz + dy * dy * 1.6 <= rr) put(x + dx, cy + dy, z + dz, B.LEAVES, true);
+      }
+      for (let k = 1; k <= th; k++) put(x, h + k, z, B.LOG);
+    }
+  };
+
   // ----------------------------------------------------------- generator ---
   CC.Generator = class {
     constructor(seed) {
@@ -93,7 +123,7 @@
             else if (y > h - 4) id = fill;
             else if (y > h - 8 && fill === B.SAND) id = B.SANDSTONE;
             else id = B.STONE;
-            if (id !== B.BEDROCK && y <= h && !(protectSeabed && y > h - 6) && this.isCave(wx, y, wz)) id = B.AIR;
+            if (id !== B.BEDROCK && y <= h && !(protectSeabed && y > h - 6) && this.isCave(wx, y, wz)) id = y <= 10 ? B.LAVA : B.AIR;
             b[(y * 16 + z) * 16 + x] = id;
           }
         }
@@ -146,30 +176,8 @@
           if (r < density) {
             if (this.isCave(wx, h, wz)) continue;            // the ground here was carved away
             const r2 = CC.hash2(wx, wz, seed + 7);
-            if (biome === BIOME.DESERT) {
-              for (let k = 1; k <= 1 + ((r2 * 3) | 0); k++) put(lx, h + k, lz, B.CACTUS);
-            } else if (biome === BIOME.SNOW) {
-              const th = 7 + ((r2 * 3) | 0), tip = h + th + 1;
-              for (let y = h + 3; y <= tip; y++) {
-                const k = tip - y, rad = k === 0 ? 0 : (k % 2 ? 1 : 2);
-                for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
-                  if (Math.abs(dx) + Math.abs(dz) <= (rad === 2 ? 3 : 1)) put(lx + dx, y, lz + dz, B.PINE_LEAVES, true);
-                }
-              }
-              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.LOG);
-            } else if (biome === BIOME.FOREST && CC.hash2(wx, wz, seed + 6) < 0.25) {
-              const th = 6 + ((r2 * 3) | 0), cy = h + th - 1;
-              for (let dy = -3; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-                if (dx * dx + dz * dz + dy * dy * 0.7 <= 4.6) put(lx + dx, cy + dy, lz + dz, B.PALE_LEAVES, true);
-              }
-              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.PALE_LOG);
-            } else {
-              const th = 4 + ((r2 * 3) | 0), cy = h + th, rr = 5.5 + r2 * 2.5;
-              for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-                if (dx * dx + dz * dz + dy * dy * 1.6 <= rr) put(lx + dx, cy + dy, lz + dz, B.LEAVES, true);
-              }
-              for (let k = 1; k <= th; k++) put(lx, h + k, lz, B.LOG);
-            }
+            const kind = biome === BIOME.DESERT ? 'cactus' : biome === BIOME.SNOW ? 'pine' : biome === BIOME.FOREST && CC.hash2(wx, wz, seed + 6) < 0.25 ? 'pale' : 'oak';
+            CC.buildTree(put, lx, h, lz, kind, r2);
           } else if (inside && b[(h * 16 + lz) * 16 + lx] === B.GRASS) {
             const r3 = CC.hash2(wx, wz, seed + 9);
             if (r3 < 0.1) put(lx, h + 1, lz, B.TALLGRASS, true);
@@ -189,7 +197,8 @@
       this.gen = new CC.Generator(seed);
       this.chunks = new Map();
       this.edits = edits || new Map();
-      this.crops = new Set();  // "x,y,z" of every crop block in loaded chunks (they grow over time)
+      this.crops = new Map();  // "x,y,z" -> [x, y, z] for every crop block in loaded chunks (they grow over time)
+      this.dirtyEdits = new Set();   // chunk keys whose edits changed since the last save
       this.urgent = [];        // chunks to re-mesh right away after an edit
       this.changed = false;    // something needs saving
       this.offsets = [];
@@ -212,12 +221,13 @@
       if (!c) return;
       const lx = x & 15, lz = z & 15, i = (y * 16 + lz) * 16 + lx;
       if (c.blocks[i] === id) return;
-      if (CC.CROP[id]) this.crops.add(x + ',' + y + ',' + z);
+      if (CC.CROP[id]) this.crops.set(x + ',' + y + ',' + z, [x, y, z]);
       c.blocks[i] = id;
       if (y > c.maxY) c.maxY = y;
       let e = this.edits.get(key);
       if (!e) this.edits.set(key, e = new Map());
       e.set(i, id);
+      this.dirtyEdits.add(key);
       this.changed = true;
       // Light can travel 15 blocks, so every neighbour may need a new mesh.
       // Chunks touching the edited block are redone immediately.
@@ -239,7 +249,8 @@
       const e = this.edits.get(CC.chunkKey(cx, cz));
       if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id]) (c.crops || (c.crops = [])).push(i); }
       for (const i of c.crops || []) {
-        if (CC.CROP[c.blocks[i]]) this.crops.add((cx * 16 + (i & 15)) + ',' + (i >> 8) + ',' + (cz * 16 + ((i >> 4) & 15)));
+        const x = cx * 16 + (i & 15), y = i >> 8, z = cz * 16 + ((i >> 4) & 15);
+        if (CC.CROP[c.blocks[i]]) this.crops.set(x + ',' + y + ',' + z, [x, y, z]);
       }
       let y = H - 1;
       scan: for (; y > 0; y--) {
@@ -278,8 +289,17 @@
         }
         this.offsets.sort((a, b) => a.d2 - b.d2);
       }
-      for (const c of this.urgent) if (c.dirty && this.ready(c)) mesher.build(this, c, renderer);
-      this.urgent.length = 0;
+      // Edited chunks are rebuilt first, nearest the player first, but only a few per frame:
+      // a big explosion touches many chunks and rebuilding them all at once would freeze a frame.
+      if (this.urgent.length > 1) {
+        const d = c => Math.abs(c.cx - pcx) + Math.abs(c.cz - pcz);
+        this.urgent.sort((a, b) => d(a) - d(b));
+      }
+      let rebuilt = 0;
+      while (this.urgent.length && rebuilt < 3) {
+        const c = this.urgent.shift();
+        if (c.dirty && this.ready(c) && this.chunks.get(CC.chunkKey(c.cx, c.cz)) === c) { mesher.build(this, c, renderer); rebuilt++; }
+      }
 
       const meshR2 = (radius + 0.5) * (radius + 0.5);
       let pending = 0;

@@ -22,15 +22,15 @@ That's it. There is nothing to install or build.
 | Double-tap W, or hold R | Sprint |
 | Double-tap Space | Toggle flying (Creative) |
 | Left click | Break block / attack |
-| Right click | Place block, open a crafting table, furnace or chest, till with a hoe, plant seeds |
+| Right click | Place block; open a table, furnace, chest or door; sleep in a bed; till, plant, use a bucket; put on armour |
 | Right click a mob | Trade with a settler, tame or sit a wolf, feed or breed animals, shear sheep |
-| Hold right click | Eat the food in your hand, or draw a bow (release to shoot) |
+| Hold right click | Eat, draw a bow (release to shoot), or raise a shield |
 | Middle click | Pick the block you are looking at |
 | 1-9 / mouse wheel | Choose hotbar slot |
 | Q / Ctrl+Q | Drop one item / the whole stack |
 | E | Inventory and crafting |
 | L | Achievements |
-| F3 | Debug info (position, FPS, biome, hunger, seed) |
+| F3 | Debug info and performance profiler (frame time, where it goes, draw calls) |
 | Esc | Game menu: options, controls, save and quit |
 
 Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because Ctrl+W closes the browser tab.
@@ -68,12 +68,23 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - trade with settlers using **amber**; each trade gives them experience, and levelling up unlocks better offers, which restock every morning
   - a Sentinel guards each village from monsters, and turns on you if you attack a settler
 - **Bows and farming:** draw a bow for stronger shots, pick your arrows back up; till soil with a hoe, plant seeds and carrots, and bake bread
-- **Combat:** knockback, critical hits when falling, and invulnerability frames
-- **Blocks and items:** 49 blocks and 69 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants and coloured cloth
-- **Achievements:** 30, following the path from punching trees to iron tools and surviving the night
+- **Combat:** swings recharge (the bar under the crosshair), so timing matters
+  - a recharged hit does full damage; spamming does very little
+  - falling hits are critical (x1.5), a recharged sword hit on the ground sweeps nearby mobs, sprinting hits knock back further
+  - swords are fast, axes hit hardest but swing slowly
+- **Armour and shields:** leather, iron, golden and crystal armour reduce damage from mobs, arrows, explosions and lava; a raised shield blocks everything from the front; both wear out
+- **Experience:** mobs, ores, smelting, breeding and trading drop experience orbs that fill a level bar (it has no use yet; enchanting comes later)
+- **Building and mining:**
+  - doors, beds (sleep through the night and set your respawn point), ladders, torches on walls
+  - lava in deep caves, buckets for water and lava, and obsidian where water meets lava
+  - mining is 5x slower underwater or off the ground
+  - saplings grow into trees (bone meal speeds them up), leaves wither when the trunk is cut, and TNT is lit with flint and steel
+- **Blocks and items:** 58 blocks and 91 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants and coloured cloth
+- **Achievements:** 34, following the path from punching trees to iron tools and surviving the night
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
 - **Options:** FOV, sensitivity, volume, difficulty, render distance, brightness, GUI scale, performance settings and rebindable keys
-- **Saving:** your world saves automatically in the browser (one world at a time)
+- **Saving:** your world saves automatically in the browser (one world at a time); only chunks you changed are rewritten
+- **Performance:** press F3 to see what limits the frame rate; Auto resolution (Options > Video) lowers sharpness when the graphics card can't keep up
 
 ## How the code is organised
 

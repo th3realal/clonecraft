@@ -10,7 +10,7 @@
   CC.SOLID = new Uint8Array(N);          // the player collides with it
   CC.ATTEN = new Uint8Array(N);          // extra light lost passing through
   CC.EMIT = new Uint8Array(N);           // light given off (0-15)
-  CC.SHAPE = new Uint8Array(N);          // 0 cube, 1 crossed plant, 2 liquid, 3 torch
+  CC.SHAPE = new Uint8Array(N);          // 0 cube, 1 crossed plant, 2 liquid, 3 torch, 4 custom box (see BOX)
   CC.BLEND = new Uint8Array(N);          // drawn in the see-through pass
   CC.CULLSELF = new Uint8Array(N);       // hide faces between two of the same block
   CC.FALLS = new Uint8Array(N);          // drops when nothing is underneath
@@ -28,6 +28,12 @@
   CC.BASE = new Uint8Array(N);           // facing variants -> the block's main id
   CC.FACING = {};                        // main id -> [ids facing -z, +z, +x, -x]
   CC.INTERACT = {};                      // id -> 'table' | 'furnace' | 'chest' (right-click opens it)
+  CC.BOX = {};                           // shape 4: id -> [x0,y0,z0, x1,y1,z1] in 1/16ths of a block
+  CC.BOXUV = {};                         // shape 4: optional fixed texture crop [u0,v0,u1,v1]
+  CC.SUPPORT = {};                       // id -> [dx,dy,dz] of the block it hangs on; it pops off if that goes
+  CC.ICON = {};                          // id -> tile name used for its flat inventory icon
+  CC.DOOR = new Uint8Array(N);           // any door block (villagers walk through them)
+  CC.CLIMB = new Uint8Array(N);          // ladders
   CC.PALETTE = [];                       // order shown in the creative inventory
 
   function def(id, key, name, tex, o) {
@@ -52,6 +58,11 @@
     CC.FALLS[id] = +!!o.falls;
     CC.LEAF[id] = +!!o.leaf;
     CC.NEEDS_FLOOR[id] = +(o.shape === 1 || o.shape === 3);
+    if (o.shape === 1 || o.shape === 3) CC.SUPPORT[id] = [0, -1, 0];
+    if (o.support) CC.SUPPORT[id] = o.support;
+    if (o.box) CC.BOX[id] = o.box;
+    if (o.uv) CC.BOXUV[id] = o.uv;
+    if (o.icon) CC.ICON[id] = o.icon;
     CC.REPLACEABLE[id] = +((o.shape === 1 || o.shape === 2) && !o.crop);
     CC.HARD[id] = o.hard !== undefined ? o.hard : 1;
     CC.TOOL[id] = o.tool;
@@ -144,4 +155,46 @@
   };
   crop(58, 'WHEAT', 'Wheat Crops', 'wheat', 8);
   crop(66, 'CARROTS', 'Carrots', 'carrot', 4);
+
+  // Lava, obsidian and TNT
+  def(70, 'LAVA', 'Lava', 'lava', { shape: 2, cullSelf: true, emit: 15, hard: Infinity, drop: 0 });
+  def(71, 'OBSIDIAN', 'Obsidian', 'obsidian', pick(50, 3));
+  def(72, 'TNT', 'TNT', ['tnt_top', 'tnt_bottom', 'tnt_side'], { hard: 0 });
+  // Saplings grow into trees (tracked like crops).
+  [['SAPLING', 'Oak Sapling', 'oak'], ['PALE_SAPLING', 'Pale Sapling', 'pale'], ['PINE_SAPLING', 'Pine Sapling', 'pine']].forEach(([key, name, tree], i) => {
+    def(73 + i, key, name, 'sapling_' + tree, { shape: 1, hard: 0, crop: true });
+    CC.CROP[73 + i] = { kind: 'sapling', tree, stage: 0, last: false, next: 0 };
+  });
+
+  // Thin fixtures. Facing k: 0 = -z, 1 = +z, 2 = +x, 3 = -x.
+  CC.DIRS = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0]];
+  CC.dirIndex = (dx, dz) => Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 2 : 3) : (dz > 0 ? 1 : 0);
+  // A slab of thickness t against the side of the cell that faces (dx, dz).
+  const edge = (dx, dz, t, y0, y1) => dz < 0 ? [0, y0, 0, 16, y1, t] : dz > 0 ? [0, y0, 16 - t, 16, y1, 16] : dx > 0 ? [16 - t, y0, 0, 16, y1, 16] : [0, y0, 0, t, y1, 16];
+  CC.DIRS.forEach(([dx, , dz], k) => {
+    // Ladders and wall torches hang on the block behind them (opposite the way they face).
+    def(76 + k, k ? null : 'LADDER', 'Ladder', 'ladder', { shape: 4, solid: false, hard: 0.4, tool: 'axe', box: edge(-dx, -dz, 1, 0, 16),
+      support: [-dx, 0, -dz], base: 76, drop: 76, hidden: k > 0, icon: 'ladder' });
+    CC.CLIMB[76 + k] = 1;
+    const tb = edge(-dx, -dz, 2, 3, 13);
+    if (dz) { tb[0] = 7; tb[3] = 9; } else { tb[2] = 7; tb[5] = 9; }
+    def(80 + k, k ? null : 'WALL_TORCH', 'Torch', 'torch', { shape: 4, solid: false, emit: 14, hard: 0, box: tb, uv: [7, 6, 9, 16],
+      support: [-dx, 0, -dz], base: 53, drop: 53, hidden: true });
+    // Doors: 84 + facing*4 + open*2 + top. Closed, the slab sits on the edge the door faces; open, it swings to the side.
+    for (let open = 0; open < 2; open++) for (let top = 0; top < 2; top++) {
+      const id = 84 + k * 4 + open * 2 + top;
+      def(id, id === 84 ? 'DOOR' : null, 'Wooden Door', top ? 'door_top' : 'door_bottom', { shape: 4, solid: !open, hard: 3, tool: 'axe',
+        box: open ? edge(dz, -dx, 3, 0, 16) : edge(dx, dz, 3, 0, 16), support: top ? undefined : [0, -1, 0],
+        base: 84, drop: top ? 0 : 84, hidden: id !== 84, interact: 'door', icon: 'door_item' });
+      CC.DOOR[id] = 1;
+    }
+    // Beds: 100 + facing*2 + head. The head is one block further along the facing direction.
+    for (let head = 0; head < 2; head++) {
+      const id = 100 + k * 2 + head;
+      def(id, id === 100 ? 'BED' : null, 'Bed', [head ? 'bed_head' : 'bed_foot', 'planks', 'bed_side'], { shape: 4, solid: true, hard: 0.2,
+        box: [0, 0, 0, 16, 9, 16], base: 100, drop: head ? 0 : 100, hidden: id !== 100, interact: 'bed', icon: 'bed_item' });
+    }
+  });
+  CC.doorInfo = id => ({ facing: (id - 84) >> 2, open: ((id - 84) >> 1) & 1, top: (id - 84) & 1 });
+  CC.bedInfo = id => ({ facing: (id - 100) >> 1, head: (id - 100) & 1 });
 })();
