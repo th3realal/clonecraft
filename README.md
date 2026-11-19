@@ -79,9 +79,26 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - lava in deep caves, buckets for water and lava, and obsidian where water meets lava
   - mining is 5x slower underwater or off the ground
   - saplings grow into trees (bone meal speeds them up), leaves wither when the trunk is cut, and TNT is lit with flint and steel
-- **Blocks and items:** 58 blocks and 91 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants and coloured cloth
-- **Achievements:** 34, following the path from punching trees to iron tools and surviving the night
+- **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, cloth and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack never goes out)
+- **The Nether:**
+  - build an obsidian frame (4 wide, 5 tall, corners optional; up to 23x23) and light the inside with flint and steel to make a portal
+  - stand in it for 4 seconds to travel; every block in the Nether is 8 blocks in the overworld, and the game reuses or builds a matching portal on the other side
+  - caverns of netherrack over a lava sea at y 31, with soul sand (slows you down), gravel, glowstone and quartz ore
+  - Nether fortresses: long bridges of nether bricks with covered halls and a central room, guarded by Cinder spawners
+  - Cinders fly, hover and throw bursts of three fireballs; killing one drops a Cinder Rod, which crafts into 2 Cinder Essence (and burns in a furnace for 120 seconds)
+  - Ashen Shamblers wander in groups and leave you alone until you hit one, then the whole group attacks
+  - water boils away and beds explode
+- **Blocks and items:** 68 blocks and 97 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants, coloured cloth and Nether blocks (netherrack, soul sand, glowstone, quartz, nether bricks)
+- **Achievements:** 38, following the path from punching trees to iron tools, surviving the night and reaching a Nether fortress
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
+- **Shaders** (Options > Video, on by default; Off gives the classic look):
+  - real-time shadows from the sun and moon, including leaves, mobs and players
+  - faces are lit by which way they point, so hills and buildings have depth
+  - glowing torches, lava, glowstone and fire with soft bloom, and sun rays through trees and clouds
+  - clear water that bends what is underneath and turns deep blue-green with depth
+  - leaves and plants sway in the wind; soft, sunlit clouds; a bright sun and twinkling stars
+  - film-style tone mapping, a light vignette and anti-aliasing
+  - Ultra draws sharper, longer shadows (needs a stronger graphics card)
 - **Options:** FOV, sensitivity, volume, difficulty, render distance, brightness, GUI scale, performance settings and rebindable keys
 - **Saving:** your world saves automatically in the browser (one world at a time); only chunks you changed are rewritten
 - **Performance:** press F3 to see what limits the frame rate; Auto resolution (Options > Video) lowers sharpness when the graphics card can't keep up
@@ -98,8 +115,10 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/items.js` | Items, tools, food, fuel, smelting, crafting recipes, creative tabs |
 | `js/villages.js` | Village placement and layout, buildings, professions and trades |
 | `js/world.js` | Chunk storage and terrain generation |
+| `js/nether.js` | Nether terrain and fortress generation |
 | `js/mesher.js` | Lighting, and turning blocks into triangles |
-| `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item |
+| `js/fx.js` | Shader effects: shadow map, bloom, sun rays, tone mapping, anti-aliasing |
+| `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item (classic and shader versions) |
 | `js/player.js` | Movement, collision, ray-casting, sound effects |
 | `js/entities.js` | Mobs (models, AI, spawning, breeding, taming), arrows, particles and dropped items |
 | `js/inventory.js` | Inventory, crafting table, furnace, chest and creative screens |

@@ -34,6 +34,9 @@
   CC.ICON = {};                          // id -> tile name used for its flat inventory icon
   CC.DOOR = new Uint8Array(N);           // any door block (villagers walk through them)
   CC.CLIMB = new Uint8Array(N);          // ladders
+  CC.PORTAL = new Uint8Array(N);         // nether portal blocks (standing in one takes you across)
+  CC.NOTARGET = new Uint8Array(N);       // can't be clicked on (your aim passes through)
+  CC.FLAMMABLE = new Uint8Array(N);      // fire spreads to it and burns it away
   CC.PALETTE = [];                       // order shown in the creative inventory
 
   function def(id, key, name, tex, o) {
@@ -197,4 +200,24 @@
   });
   CC.doorInfo = id => ({ facing: (id - 84) >> 2, open: ((id - 84) >> 1) & 1, top: (id - 84) & 1 });
   CC.bedInfo = id => ({ facing: (id - 100) >> 1, head: (id - 100) & 1 });
+
+  // Fire: burns out after a while, spreads to flammable blocks, and burns forever on netherrack.
+  def(108, 'FIRE', 'Fire', 'fire', { shape: 1, emit: 15, hard: 0, drop: 0, hidden: true });
+  // Nether portal: a thin glowing pane, one id per orientation (along x, along z).
+  def(109, 'PORTAL', 'Nether Portal', 'portal', { shape: 4, solid: false, blend: true, emit: 11, hard: Infinity, drop: 0, box: [0, 0, 6, 16, 16, 10], hidden: true, icon: 'portal' });
+  def(110, 'PORTAL_Z', 'Nether Portal', 'portal', { shape: 4, solid: false, blend: true, emit: 11, hard: Infinity, drop: 0, box: [6, 0, 0, 10, 16, 16], hidden: true, icon: 'portal' });
+  CC.PORTAL[109] = CC.PORTAL[110] = CC.NOTARGET[109] = CC.NOTARGET[110] = 1;
+  // Nether blocks
+  def(111, 'NETHERRACK', 'Netherrack', 'netherrack', pick(0.4, 0));
+  def(112, 'SOUL_SAND', 'Soul Sand', 'soul_sand', { hard: 0.5, tool: 'shovel' });
+  def(113, 'GLOWSTONE', 'Glowstone', 'glowstone', { hard: 0.3, emit: 15 });
+  def(114, 'QUARTZ_ORE', 'Nether Quartz Ore', 'ore_quartz', pick(3, 0, { drop: 362 }));
+  def(115, 'NETHER_BRICKS', 'Nether Bricks', 'nether_bricks', pick(2, 0));
+  def(116, 'QUARTZ_BLOCK', 'Block of Quartz', 'quartz_block', pick(0.8, 0));
+  def(117, 'SPAWNER', 'Spawner', 'spawner', pick(5, 0, { opaque: false, drop: 0 }));
+
+  for (const id of [7, 8, 9, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38, 52, 56, 72, 73, 74, 75]) CC.FLAMMABLE[id] = 1;   // wood, leaves, plants, cloth, hay, TNT
+  for (let id = 48; id < 52; id++) CC.FLAMMABLE[id] = 1;                                   // chests
+  for (let id = 76; id < 80; id++) CC.FLAMMABLE[id] = 1;                                   // ladders
+  for (let id = 84; id < 108; id++) CC.FLAMMABLE[id] = 1;                                  // doors and beds
 })();

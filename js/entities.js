@@ -249,7 +249,31 @@
         P('capTop', [8, 2, 8], [0, 19, 0], [-4, 0, -4], skin('puff_cap'))],
     },
   };
+  // --- Nether mobs ---
+  // The Cinder: a molten core ringed by glowing rods, hovering in fortresses. It shoots
+  // bursts of three fireballs and drops Cinder Rods. Fire and lava don't hurt it.
+  CC.MOBS.cinder = {
+    name: 'Cinder', hp: 20, w: 0.6, h: 1.8, speed: 2.4, hostile: true, flies: true, fireproof: true, range: 48, damage: 6,
+    blaster: true, drops: [], killDrops: [[360, 0, 1]],
+    parts: [P('head', [8, 8, 8], [0, 20, 0], [-4, 0, -4], skin('cinder_core', 'cinder_face'), 'head'),
+      ...[0, 1, 2].flatMap(ring => [0, 1, 2, 3].map(k => P('rod' + ring + k, [2, 8, 2], [0, 16 - ring * 6, 0], [-1, -4, -1 - (9 - ring)],
+        skin('cinder_rod_block'), 'orbit', null, { orbit: [k * Math.PI / 2 + ring * 0.6, ring % 2 ? -1.6 : 1.8] })))],
+  };
+  // The Ashen Shambler: charred figures that wander the Nether in groups, carrying gold swords.
+  // They leave you alone unless you hit one, and then the whole group comes for you.
+  CC.MOBS.ashen = {
+    name: 'Ashen Shambler', hp: 20, w: 0.6, h: 1.95, speed: 2.3, neutral: true, pack: true, fireproof: true, damage: 5,
+    drops: [[270, 0, 1], [259, 0, 1]],
+    parts: [P('legL', [4, 12, 4], [-2, 12, 0], [-2, -12, -2], skin('ash_skin'), 'legA'),
+      P('legR', [4, 12, 4], [2, 12, 0], [-2, -12, -2], skin('ash_skin'), 'legB'),
+      P('body', [8, 12, 4], [0, 12, 0], [-4, 0, -2], skin('ash_cloth')),
+      P('head', [8, 8, 8], [0, 24, 0], [-4, 0, -4], skin('ash_skin', 'ash_face'), 'head'),
+      P('armL', [4, 12, 4], [-6, 22, 0], [-2, -10, -2], skin('ash_skin'), 'legB'),
+      P('armR', [4, 12, 4], [6, 22, 0], [-2, -10, -2], skin('ash_skin'), 'swordArm'),
+      P('sword', [1, 2, 12], [6, 22, 0], [-0.5, -11, -12], skin('gold_bar'), 'swordArm')],
+  };
   const PASSIVE = ['pig', 'cow', 'sheep', 'chicken'];
+
 
   // ------------------------------------------------------------------ mob ---
   class Mob {
@@ -279,6 +303,7 @@
     update(ctx, dt) {
       const d = this.def, p = ctx.player, w = ctx.world;
       if (this.dead) { this.dead += dt; this.physics(ctx, dt, 0); return this.dead < 0.8; }
+      this.clock = (this.clock || 0) + dt;
       this.hurt = Math.max(0, this.hurt - dt); this.invuln -= dt; this.attackCD -= dt;
       this.swing = Math.max(0, this.swing - dt * 3); this.knock -= dt;
       this.love = Math.max(0, this.love - dt); this.breedCD -= dt;
@@ -294,6 +319,12 @@
       // Monsters give up when far away (they respawn closer).
       if (d.hostile && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
 
+      // On fire (from fire blocks, lava or fireballs): 1 damage a second until it goes out.
+      if (this.fireT > 0 && !d.fireproof) {
+        this.fireT -= dt; if (this.inWater) this.fireT = 0;
+        if ((this.fireDmgT = (this.fireDmgT || 0) + dt) >= 1) { this.fireDmgT = 0; this.damage(1, null, ctx); ctx.particles('spark', this.x, this.y + this.h * 0.6, this.z, 3, 0.6); }
+      }
+
       // Undead burn in sunlight.
       if (d.burns && !ctx.isNight() && this.sky && !this.inWater) {
         if ((this.burnT += dt) >= 1) { this.burnT = 0; this.damage(1, null, ctx); ctx.sound('fizz', this); ctx.particles('smoke', this.x, this.y + this.h, this.z, 3, 0.4); }
@@ -305,11 +336,27 @@
 
       if (this.sitting) {
         this.lookAt(p, dt);
-      } else if (t && !d.golem && !d.hostile && !d.tame) {
+      } else if (t && !d.golem && !d.hostile && !d.tame && !d.neutral) {
         // (no passive mob attacks)
       } else if (t) {
         const tdx = t.x - this.x, tdz = t.z - this.z, td = Math.hypot(tdx, tdz), tdy = t.y - this.y;
         this.lookAt(t, dt);
+        if (d.blaster) {
+          // Hover above and around the target; every few seconds, glow and fire three fireballs.
+          const see = sees(w, this.x, this.y + 1.4, this.z, t.x, t.y + (t.h || 1.6) * 0.6, t.z);
+          this.flyY = t.y + 2 + Math.sin(this.clock * 0.9) * 1.2;
+          if (td > 10 || !see) { goal = t; speed = d.speed; }
+          else { this.wantYaw = Math.atan2(-tdx, -tdz) + Math.sin(this.clock * 0.5) * 1.2; speed = d.speed * 0.3; }
+          if (td < 1.6 && Math.abs(tdy) < 2 && this.attackCD <= 0) this.melee(t, ctx);
+          else if (see && td < 30) {
+            if (this.burst > 0) {
+              if ((this.burstT -= dt) <= 0) { this.burstT = 0.3; this.burst--; ctx.fireball(this, t); }
+            } else if (this.attackCD <= 0) {
+              this.charging = (this.charging || 0) + dt;
+              if (this.charging > 1) { this.charging = 0; this.burst = 3; this.burstT = 0; this.attackCD = 3 + Math.random() * 2; }
+            }
+          }
+        } else
         if (d.ranged) {
           // Keep a comfortable distance and shoot when there's a clear line.
           const see = sees(w, this.x, this.y + this.h * 0.85, this.z, t.x, t.y + (t.h || 1.6) * 0.8, t.z);
@@ -396,6 +443,7 @@
       const canPlayer = ctx.canTarget();
       if (this.revenge && near(this.revenge, 24) && (this.revenge !== p || canPlayer)) return this.revenge;
       this.revenge = null;
+      if (d.neutral) return null;                                   // only fights back (handled by revenge above)
       if (d.hostile) {
         const dark = ctx.isNight() || !this.sky;
         if (d.spider && !dark && !this.aggro) return null;
@@ -504,8 +552,14 @@
       this.vz += (fz - this.vz) * grip;
       const at = w.get(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z));
       this.inWater = at === B.WATER;
-      if (at === B.LAVA && !this.dead && (this.lavaT = (this.lavaT || 0) + dt) > 0.5) { this.lavaT = 0; this.invuln = 0; this.damage(4, null, ctx); }
-      this.vy -= 30 * dt;
+      if (!d.fireproof && !this.dead) {
+        if (at === B.LAVA && (this.lavaT = (this.lavaT || 0) + dt) > 0.5) { this.lavaT = 0; this.invuln = 0; this.damage(4, null, ctx); this.fireT = 8; }
+        if (at === B.FIRE || w.get(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z)) === B.FIRE) this.fireT = Math.max(this.fireT || 0, 8);
+      }
+      if (d.flies) {                                                // hover toward the height it wants
+        const want = this.dead ? -4 : Math.max(-2.5, Math.min(2.5, ((this.flyY === undefined ? this.y : this.flyY) - this.y) * 2));
+        this.vy += (want - this.vy) * Math.min(1, dt * 4);
+      } else this.vy -= 30 * dt;
       if (this.inWater) this.vy = Math.min(this.vy + 44 * dt, 2.2);
       if (d.flutter && !this.onGround) this.vy = Math.max(this.vy, -3);
       const wasGround = this.onGround;
@@ -533,16 +587,17 @@
         this.vx = dx / l * k; this.vz = dz / l * k; if (k) this.vy = 5.5; this.knock = 0.35;
         this.aggro = true;
         const attacker = from.player ? ctx.player : from instanceof Mob ? from : null;
-        if (attacker && (this.def.hostile || this.def.golem || this.def.tame) && attacker !== this) this.revenge = attacker;
+        if (attacker && (this.def.hostile || this.def.golem || this.def.tame || this.def.neutral) && attacker !== this) this.revenge = attacker;
         if (from.player) ctx.hitByPlayer(this);
       }
       if (this.sitting) this.sitting = false;
-      if (!this.def.hostile && !this.def.golem && !(this.def.tame && this.revenge)) { this.panic = 5; this.wander = 0; }
+      if (!this.def.hostile && !this.def.golem && !this.def.neutral && !(this.def.tame && this.revenge)) { this.panic = 5; this.wander = 0; }
       ctx.sound('mobhurt', this);
       if (this.hp <= 0) {
         this.dead = 1e-4;
         if (!this.baby) {
-          const drops = typeof this.def.drops === 'function' ? this.def.drops(this) : this.def.drops;
+          let drops = typeof this.def.drops === 'function' ? this.def.drops(this) : this.def.drops;
+          if (this.def.killDrops && from && from.player) drops = drops.concat(this.def.killDrops);   // some drops only come from a player's kill
           for (const [id, lo, hi] of drops) {
             const n = lo + Math.floor(Math.random() * (hi - lo + 1));
             if (n > 0) ctx.spawnDrop({ id, count: n, dmg: 0 }, this.x, this.y + 0.5, this.z);
@@ -562,7 +617,7 @@
       if (this.baby) M.grow(BASE, 0.5, 0.5, 0.5);
       if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; M.grow(BASE, s, 1 + this.fuse * 0.05, s); }
       const sw = Math.sin(this.phase) * 0.8 * this.walk, hurt = this.hurt > 0 || this.dead ? 1 : 0;
-      const flash = this.fuse > 0 && Math.floor(this.fuse * 6) % 2 ? 1 : 0;
+      const flash = (this.fuse > 0 && Math.floor(this.fuse * 6) % 2) || (this.charging > 0.5 && Math.floor(this.clock * 10) % 2) ? 1 : 0;
       for (const part of d.parts) {
         if (part.when && !part.when(this)) continue;
         let rx = part.r[0], ry = part.r[1], rz = part.r[2];
@@ -573,6 +628,8 @@
         else if (a === 'reach') rx += 1.45 + Math.sin(this.phase * 0.5) * 0.06 - Math.sin(this.swing * Math.PI) * 0.6;
         else if (a === 'aim') rx += this.target ? 1.5 : sw * 0.5;
         else if (a === 'golemArm') rx += this.swing > 0 ? -Math.sin(this.swing * Math.PI) * 1.8 : sw * 0.6;
+        else if (a === 'orbit') ry += part.orbit[0] + this.clock * part.orbit[1];
+        else if (a === 'swordArm') rx += (this.target ? 0.9 : sw * 0.6) - Math.sin(this.swing * Math.PI) * 1.2;
         else if (a === 'tail') rx += this.tamed ? 0.5 - Math.min(0.4, (20 - this.hp) * 0.03) : 0;
         else if (a === 'wingL' || a === 'wingR') rz += (this.onGround ? 0 : Math.abs(Math.sin(this.phase * 6 + performance.now() / 60)) * 0.9) * (a === 'wingL' ? -1 : 1);
         else if (a && a.startsWith('spider')) {
@@ -612,9 +669,10 @@
 
   // ----------------------------------------------------------------- arrow ---
   class Arrow {
-    constructor(x, y, z, vx, vy, vz, shooter, crit) {
+    // fire: true makes it a fireball (flies straight, sets things alight, never sticks).
+    constructor(x, y, z, vx, vy, vz, shooter, crit, fire) {
       this.x = x; this.y = y; this.z = z; this.vx = vx; this.vy = vy; this.vz = vz;
-      this.shooter = shooter; this.crit = crit; this.stuck = false; this.age = 0;
+      this.shooter = shooter; this.crit = crit; this.fire = !!fire; this.stuck = false; this.age = 0;
       this.light = [1, 0];
     }
     update(ctx, dt, ents) {
@@ -628,9 +686,11 @@
         return this.age < 60;
       }
       const w = ctx.world;
-      this.vy -= 20 * dt;
-      const drag = Math.pow(0.99, dt * 20);
-      this.vx *= drag; this.vy *= drag; this.vz *= drag;
+      if (!this.fire) {
+        this.vy -= 20 * dt;
+        const drag = Math.pow(0.99, dt * 20);
+        this.vx *= drag; this.vy *= drag; this.vz *= drag;
+      } else if (Math.random() < dt * 20) ctx.particles('smoke', this.x, this.y, this.z, 1, 0.2);
       const v = Math.hypot(this.vx, this.vy, this.vz), step = v * dt;
       const dx = this.vx / v, dy = this.vy / v, dz = this.vz / v;
       const block = CC.raycast(w, this.x, this.y, this.z, dx, dy, dz, step);
@@ -641,6 +701,16 @@
       if (this.shooter !== p && ctx.alive() && !ctx.creative()) {
         const t = rayBox(this.x, this.y, this.z, dx, dy, dz, limit, p.x - p.hw, p.y, p.z - p.hw, p.x + p.hw, p.y + p.h, p.z + p.hw);
         if (t !== null && (!hit || t < hit.t)) hit = { player: true, t };
+      }
+      if (hit && this.fire) {                              // fireball: 5 damage and sets the target alight
+        if (hit.player) { ctx.hurtPlayer(ctx.scaleDamage(5), this.shooter.def.name, this.x - dx, this.z - dz, this.shooter); ctx.ignitePlayer(5); }
+        else if (!hit.mob.def.fireproof) { hit.mob.damage(5, this.shooter, ctx, 0.4); hit.mob.fireT = 5; }
+        return false;
+      }
+      if (this.fire && block && CC.SOLID[block.id]) {
+        const fx = block.x + block.nx, fy = block.y + block.ny, fz = block.z + block.nz;
+        ctx.placeFire(fx, fy, fz);
+        return false;
       }
       if (hit) {
         let dmg = Math.ceil(v / 10);
@@ -661,6 +731,14 @@
     draws(cam, renderer, out) {
       const h = Math.hypot(this.vx, this.vz);
       if (!this.stuck) { this.yaw = Math.atan2(-this.vx, -this.vz); this.pitch = Math.atan2(this.vy, h); }
+      if (this.fire) {
+        const r = record(out, LIGHT_GLOW), m = r.model, s = 5 / 16;
+        M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
+        M.turnY(m, this.age * 6); M.turnX(m, this.age * 4);
+        M.grow(m, s, s, s); M.move(m, -0.5, -0.5, -0.5);
+        r.mesh = cubeMesh(renderer, 'fireball', 16, T('fireball'));
+        return;
+      }
       const r = record(out, this.light), m = r.model;
       M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
       M.turnY(m, this.yaw); M.turnX(m, this.pitch);
@@ -840,7 +918,7 @@
       this.drops.push(new Drop(stack, x, y, z, vx, vy, vz, delay));
     }
     addMob(type, x, y, z) { const m = new Mob(type, x, y, z); (this.updating ? this.born : this.mobs).push(m); return m; }
-    addArrow(x, y, z, vx, vy, vz, shooter, crit) { this.arrows.push(new Arrow(x, y, z, vx, vy, vz, shooter, crit)); }
+    addArrow(x, y, z, vx, vy, vz, shooter, crit, fire) { this.arrows.push(new Arrow(x, y, z, vx, vy, vz, shooter, crit, fire)); }
     // Drop experience as a few orbs (bigger amounts make bigger orbs).
     addXp(x, y, z, amount) {
       for (const v of [11, 7, 3, 1]) while (amount >= v && this.orbs.length < 200) { this.orbs.push(new Orb(x, y, z, v)); amount -= v; }
@@ -861,6 +939,7 @@
 
     // Natural spawning. Animals appear in groups; monsters in the dark.
     spawn(ctx, radius) {
+      if (ctx.world.kind === 'nether') return this.spawnNether(ctx, radius);
       const w = ctx.world, p = ctx.player, gen = w.gen;
       let passive = 0, hostile = 0;
       for (const m of this.mobs) if (m.def.hostile) hostile++; else if (!m.def.settler && !m.def.golem && !m.tamed) passive++;
@@ -920,6 +999,40 @@
           if (Math.hypot(x - p.x, z - p.z) < 20) continue;
           const roll = Math.random();
           this.addMob(roll < 0.3 ? 'shambler' : roll < 0.58 ? 'archer' : roll < 0.82 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);
+          break;
+        }
+      }
+    }
+
+    // Nether spawning: Ashen Shamblers wander in groups anywhere; Cinders appear inside fortresses.
+    spawnNether(ctx, radius) {
+      const w = ctx.world, p = ctx.player, gen = w.gen;
+      let ashen = 0, cinders = 0;
+      for (const m of this.mobs) { if (m.type === 'ashen') ashen++; if (m.type === 'cinder') cinders++; }
+      const ground = (x, z, yLo, yHi) => {
+        for (let tries = 0; tries < 6; tries++) {
+          const y = yLo + Math.floor(Math.random() * (yHi - yLo));
+          for (let yy = y; yy > yLo - 10 && yy > 1; yy--) {
+            if (CC.SOLID[w.get(x, yy, z)] && !CC.SOLID[w.get(x, yy + 1, z)] && !CC.SOLID[w.get(x, yy + 2, z)] && w.get(x, yy + 1, z) !== B.LAVA) return yy + 1;
+          }
+        }
+        return -1;
+      };
+      if (ashen < 8 && Math.random() < 0.3) {
+        const a = Math.random() * TAU, d = 20 + Math.random() * Math.min(30, radius - 20);
+        const x = Math.floor(p.x + Math.cos(a) * d), z = Math.floor(p.z + Math.sin(a) * d);
+        if (w.chunk(x >> 4, z >> 4)) {
+          const y = ground(x, z, Math.max(CC.NETHER_LAVA + 1, Math.floor(p.y) - 16), Math.min(120, Math.floor(p.y) + 16));
+          if (y > 0) for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) this.addMob('ashen', x + 0.5 + Math.random() * 2 - 1, y + 0.01, z + 0.5 + Math.random() * 2 - 1);
+        }
+      }
+      if (ctx.hostileAllowed() && cinders < 6 && Math.random() < 0.35) {
+        for (const f of CC.Fortresses.near(gen, p.x, p.z, 48)) {
+          const box = f.boxes[Math.floor(Math.random() * f.boxes.length)];
+          const x = box[0] + Math.floor(Math.random() * (box[2] - box[0])), z = box[1] + Math.floor(Math.random() * (box[3] - box[1]));
+          if (!w.chunk(x >> 4, z >> 4) || Math.hypot(x - p.x, z - p.z) < 12) continue;
+          if (!CC.SOLID[w.get(x, f.y, z)] || CC.SOLID[w.get(x, f.y + 1, z)] || CC.SOLID[w.get(x, f.y + 2, z)]) continue;
+          this.addMob('cinder', x + 0.5, f.y + 1.5, z + 0.5);
           break;
         }
       }

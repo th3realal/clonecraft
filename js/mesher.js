@@ -195,11 +195,15 @@
             }
 
             if (shape === 4) {                  // custom boxes: doors, beds, ladders, wall torches
-              if (on + 48 > ob.length) ob = grow(ob);
+              const clear = BLEND[id];                      // see-through boxes (portals) go in the transparent pass
+              if (clear ? tn + 48 > tb.length : on + 48 > ob.length) { if (clear) tb = grow(tb); else ob = grow(ob); }
+              const buf = clear ? tb : ob;
+              let n = clear ? tn : on;
               const bx = CC.BOX[id], uv = CC.BOXUV[id];
               const s = SKY[i] * 4, l = Math.max(BLK[i], EMIT[id]) * 4;
               for (let f = 0; f < 6; f++) {
                 const tex = TEXF[id * 6 + f];
+                if (clear && R[i + nOff[f]] === id) continue;   // no inner faces between portal panes
                 for (let k = 0; k < 4; k++) {
                   const j = f * 4 + k;
                   const px = cX[j] ? bx[3] : bx[0], py = cY[j] ? bx[4] : bx[1], pz = cZ[j] ? bx[5] : bx[2];
@@ -208,10 +212,11 @@
                   else if (f < 2) { u = pz; v = 16 - py; }
                   else if (f < 4) { u = px; v = pz; }
                   else { u = px; v = 16 - py; }
-                  ob[on++] = CC.packA(x * 16 + px, y * 16 + py, z * 16 + pz, FACES[f].shade);
-                  ob[on++] = CC.packB(u, v, tex, s, l, 3);
+                  buf[n++] = CC.packA(x * 16 + px, y * 16 + py, z * 16 + pz, FACES[f].shade);
+                  buf[n++] = CC.packB(u, v, tex, s, l, 3);
                 }
               }
+              if (clear) tn = n; else on = n;
               continue;
             }
 

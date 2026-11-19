@@ -1,0 +1,231 @@
+'use strict';
+// The Nether: a closed world of netherrack caverns between a bedrock floor and
+// ceiling, with a lava sea at y 31, glowstone hanging from the roof, soul sand
+// and gravel by the shores, quartz in the rock, fires that never go out, and
+// fortresses of nether brick that hold Cinder spawners.
+(function () {
+  const B = CC.B, H = CC.HEIGHT;
+  const LAVA_LEVEL = 31;
+  CC.NETHER_LAVA = LAVA_LEVEL;
+  CC.BIOME_NAMES[4] = 'Nether';
+
+  CC.NetherGenerator = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.n1 = CC.makeNoise(seed + 501);
+      this.n2 = CC.makeNoise(seed + 502);
+      this.n3 = CC.makeNoise(seed + 503);
+      this.biome = 4;
+      this.grid = new Float32Array(5 * 17 * 5);
+    }
+    // There are no surface columns down here; these keep shared code (spawn search, F3) happy.
+    column() { this.biome = 4; return 64; }
+
+    // Positive = rock. Two layers of 3D noise, pushed solid near the floor and ceiling.
+    density(x, y, z) {
+      let d = this.n1.n3(x / 60, y / 34, z / 60) + this.n2.n3(x / 24, y / 16, z / 24) * 0.45;
+      if (y < 26) d += (26 - y) / 26 * 1.3;
+      if (y > 102) d += (y - 102) / 25 * 1.4;
+      return d - 0.05;
+    }
+
+    generate(chunk) {
+      const b = chunk.blocks, ox = chunk.cx * 16, oz = chunk.cz * 16, seed = this.seed, g = this.grid;
+      // Sample the density on a coarse 4x8x4 grid and blend between samples (fast, and smooth).
+      for (let gx = 0; gx < 5; gx++) for (let gz = 0; gz < 5; gz++) for (let gy = 0; gy < 17; gy++) {
+        g[(gx * 5 + gz) * 17 + gy] = this.density(ox + gx * 4, gy * 8, oz + gz * 4);
+      }
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+        const gx = x >> 2, gz = z >> 2, fx = (x & 3) / 4, fz = (z & 3) / 4;
+        const c00 = (gx * 5 + gz) * 17, c10 = ((gx + 1) * 5 + gz) * 17, c01 = (gx * 5 + gz + 1) * 17, c11 = ((gx + 1) * 5 + gz + 1) * 17;
+        for (let y = 0; y < H; y++) {
+          const gy = y >> 3, fy = (y & 7) / 8;
+          const lerp = (a, c) => a + (c - a) * fy;
+          const v00 = lerp(g[c00 + gy], g[c00 + gy + 1]), v10 = lerp(g[c10 + gy], g[c10 + gy + 1]);
+          const v01 = lerp(g[c01 + gy], g[c01 + gy + 1]), v11 = lerp(g[c11 + gy], g[c11 + gy + 1]);
+          const d = (v00 * (1 - fx) + v10 * fx) * (1 - fz) + (v01 * (1 - fx) + v11 * fx) * fz;
+          const wx = ox + x, wz = oz + z;
+          let id;
+          if (y === 0 || y === H - 1) id = B.BEDROCK;
+          else if (y < 5 && CC.hash2(wx * 7 + y, wz, seed) < (5 - y) / 5) id = B.BEDROCK;
+          else if (y > H - 6 && CC.hash2(wx * 7 + y, wz, seed + 1) < (y - (H - 6)) / 5) id = B.BEDROCK;
+          else if (d > 0) id = B.NETHERRACK;
+          else id = y <= LAVA_LEVEL ? B.LAVA : B.AIR;
+          b[(y * 16 + z) * 16 + x] = id;
+        }
+      }
+      this.decorate(chunk);
+      CC.Fortresses.build(this, chunk);
+    }
+
+    decorate(chunk) {
+      const b = chunk.blocks, ox = chunk.cx * 16, oz = chunk.cz * 16;
+      const r = CC.rng(CC.hashString('n' + chunk.cx + ',' + chunk.cz) ^ this.seed);
+      const at = (x, y, z) => (y * 16 + z) * 16 + x;
+      const track = i => (chunk.crops || (chunk.crops = [])).push(i);
+      // Soul sand and gravel on the floors near the lava shore.
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+        const sand = this.n3.n3((ox + x) / 18, 0, (oz + z) / 18), grav = this.n3.n3((ox + x) / 14, 9, (oz + z) / 14);
+        for (let y = 26; y < 44; y++) {
+          const i = at(x, y, z);
+          if (b[i] !== B.NETHERRACK || b[i + 256] !== B.AIR) continue;
+          if (sand > 0.25) { b[i] = B.SOUL_SAND; if (b[i - 256] === B.NETHERRACK) b[i - 256] = B.SOUL_SAND; }
+          else if (grav > 0.35 && y <= LAVA_LEVEL + 3) b[i] = B.GRAVEL;
+        }
+      }
+      // Quartz veins
+      for (let n = 0; n < 16; n++) {
+        let x = r() * 16, y = 10 + r() * 108, z = r() * 16;
+        for (let k = 0; k < 8; k++) {
+          const xi = x | 0, yi = y | 0, zi = z | 0;
+          if (xi >= 0 && xi < 16 && zi >= 0 && zi < 16 && b[at(xi, yi, zi)] === B.NETHERRACK) b[at(xi, yi, zi)] = B.QUARTZ_ORE;
+          x += r() * 2 - 1; y += r() * 2 - 1; z += r() * 2 - 1;
+        }
+      }
+      // Glowstone clusters hanging from rock overhead.
+      for (let n = 0; n < 3; n++) {
+        const x0 = (r() * 12 + 2) | 0, z0 = (r() * 12 + 2) | 0;
+        let y0 = -1;
+        for (let y = 118; y > 40; y--) if (b[at(x0, y, z0)] === B.AIR && b[at(x0, y + 1, z0)] === B.NETHERRACK) { y0 = y; break; }
+        if (y0 < 0) continue;
+        let x = x0, y = y0, z = z0;
+        for (let k = 0; k < 40; k++) {
+          if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 32 && b[at(x, y, z)] === B.AIR) b[at(x, y, z)] = B.GLOWSTONE;
+          x = Math.max(0, Math.min(15, x + Math.round(r() * 2 - 1))); z = Math.max(0, Math.min(15, z + Math.round(r() * 2 - 1)));
+          if (r() < 0.55) y--;
+        }
+      }
+      // Fires burning on bare netherrack
+      for (let n = 0; n < 4; n++) {
+        const x = (r() * 16) | 0, z = (r() * 16) | 0;
+        for (let y = 100; y > LAVA_LEVEL; y--) {
+          if (b[at(x, y, z)] === B.NETHERRACK && b[at(x, y + 1, z)] === B.AIR) {
+            if (r() < 0.5) { b[at(x, y + 1, z)] = B.FIRE; track(at(x, y + 1, z)); }
+            break;
+          }
+        }
+      }
+    }
+  };
+
+  // ------------------------------------------------------------ fortresses ---
+  // One fortress may stand in each 320x320 region: two long bridges crossing at a
+  // central hall, parts of them roofed over as corridors, with balconies at the
+  // bridge ends. Two or more of those balconies hold Cinder spawners.
+  const REGION = 320;
+  const cache = new Map();
+
+  function fortressAt(gen, rx, rz) {
+    const key = gen.seed + ':' + rx + ',' + rz;
+    if (cache.has(key)) return cache.get(key);
+    const r = CC.rng(CC.hash2(rx, rz, gen.seed + 4049) * 4294967296);
+    let f = null;
+    if (r() < 0.6) {
+      const x = rx * REGION + 80 + Math.floor(r() * (REGION - 160)), z = rz * REGION + 80 + Math.floor(r() * (REGION - 160));
+      f = { id: key, x, z, y: 48 + Math.floor(r() * 18), arms: [], boxes: [] };
+      const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      let spawners = 0;
+      DIRS.forEach(([dx, dz], i) => {
+        const len = 24 + Math.floor(r() * 26);
+        const covered = [];                                         // stretches that are roofed corridors
+        for (let t = 8; t + 6 < len; t += 10) if (r() < 0.55) covered.push([t, t + 5 + Math.floor(r() * 3)]);
+        const spawner = r() < 0.55 || (i === 3 && spawners === 0);
+        if (spawner) spawners++;
+        f.arms.push({ dx, dz, len, covered, spawner });
+        // Bounding box of the arm plus its end balcony (for spawning Cinders inside).
+        const ex = x + dx * len, ez = z + dz * len;
+        f.boxes.push([Math.min(x, ex) - 5, Math.min(z, ez) - 5, Math.max(x, ex) + 5, Math.max(z, ez) + 5]);
+      });
+      f.radius = Math.max(...f.arms.map(a => a.len)) + 6;
+    }
+    cache.set(key, f);
+    return f;
+  }
+
+  CC.Fortresses = {
+    REGION,
+    at: fortressAt,
+    near(gen, x, z, dist) {
+      const out = [];
+      for (let rz = Math.floor((z - dist - 60) / REGION); rz <= Math.floor((z + dist + 60) / REGION); rz++) {
+        for (let rx = Math.floor((x - dist - 60) / REGION); rx <= Math.floor((x + dist + 60) / REGION); rx++) {
+          const f = fortressAt(gen, rx, rz);
+          if (f && Math.abs(f.x - x) <= dist + f.radius && Math.abs(f.z - z) <= dist + f.radius) out.push(f);
+        }
+      }
+      return out;
+    },
+    // The fortress whose bridges, halls or balconies contain (x, y, z), if any.
+    inside(gen, x, y, z) {
+      for (const f of this.near(gen, x, z, 0)) {
+        if (y < f.y - 3 || y > f.y + 9) continue;
+        if (f.boxes.some(b => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3])) return f;
+      }
+      return null;
+    },
+
+    build(gen, chunk) {
+      const ox = chunk.cx * 16, oz = chunk.cz * 16, blocks = chunk.blocks;
+      const inChunk = (x, z) => x >= ox && x < ox + 16 && z >= oz && z < oz + 16;
+      const idx = (x, y, z) => (y * 16 + (z - oz)) * 16 + (x - ox);
+      const get = (x, y, z) => blocks[idx(x, y, z)];
+      const put = (x, y, z, id) => {
+        if (!inChunk(x, z) || y < 1 || y >= H - 1) return;
+        blocks[idx(x, y, z)] = id;
+        if (id === B.SPAWNER) (chunk.crops || (chunk.crops = [])).push(idx(x, y, z));
+      };
+      const NB = B.NETHER_BRICKS;
+      for (const f of this.near(gen, ox + 8, oz + 8, 16)) {
+        const y = f.y;
+        // Pillars reach down from a deck until they meet rock or the lava sea floor.
+        const pillar = (x, z) => { if (!inChunk(x, z)) return; for (let yy = y - 1; yy > 4; yy--) { const id = get(x, yy, z); if (id === B.NETHERRACK || id === B.BEDROCK || id === B.SOUL_SAND) break; put(x, yy, z, NB); } };
+        // A stretch of bridge or corridor: a 5-wide deck, railings or walls, an optional roof.
+        const section = (x, z, ax, az, roofed, t) => {
+          const px = -az, pz = ax;                     // across the bridge
+          for (let s = -2; s <= 2; s++) {
+            const cx = x + px * s, cz = z + pz * s;
+            if (!inChunk(cx, cz)) continue;
+            for (let yy = y + 1; yy <= y + 5; yy++) put(cx, yy, cz, B.AIR);
+            put(cx, y, cz, NB);
+            if (t % 8 === 0) { put(cx, y - 1, cz, NB); if (Math.abs(s) === 2 || s === 0) pillar(cx, cz); }
+            else if (t % 8 === 1 || t % 8 === 7) put(cx, y - 1, cz, NB);     // arches between the pillars
+            const edge = Math.abs(s) === 2;
+            if (roofed) {
+              if (edge) for (let yy = y + 1; yy <= y + 4; yy++) put(cx, yy, cz, (yy === y + 2 || yy === y + 3) && t % 3 === 1 ? B.AIR : NB);   // walls with windows
+              put(cx, y + 5, cz, NB);
+            } else if (edge) put(cx, y + 1, cz, NB);                          // railings
+          }
+        };
+        for (const arm of f.arms) {
+          for (let t = 6; t <= arm.len; t++) {
+            const roofed = arm.covered.some(([a, b]) => t >= a && t <= b);
+            section(f.x + arm.dx * t, f.z + arm.dz * t, arm.dx, arm.dz, roofed, t);
+          }
+          // Balcony at the end, with a spawner on a little plinth.
+          const ex = f.x + arm.dx * (arm.len + 4), ez = f.z + arm.dz * (arm.len + 4);
+          for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+            const x = ex + dx, z = ez + dz;
+            if (!inChunk(x, z)) continue;
+            for (let yy = y + 1; yy <= y + 5; yy++) put(x, yy, z, B.AIR);
+            put(x, y, z, NB); put(x, y - 1, z, NB);
+            if ((Math.abs(dx) === 4 || Math.abs(dz) === 4) && (Math.abs(dx) === 4 ? dx * arm.dx >= 0 || Math.abs(dz) > 1 : dz * arm.dz >= 0 || Math.abs(dx) > 1)) put(x, y + 1, z, NB);
+            if ((Math.abs(dx) === 4 && Math.abs(dz) === 4)) { pillar(x, z); put(x, y + 2, z, NB); }
+          }
+          if (arm.spawner && inChunk(ex, ez)) { put(ex, y + 1, ez, NB); put(ex, y + 2, ez, B.SPAWNER); }
+        }
+        // Central hall where the bridges cross: walls, a roof, and a doorway on each side.
+        for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+          const x = f.x + dx, z = f.z + dz;
+          if (!inChunk(x, z)) continue;
+          const edge = Math.abs(dx) === 5 || Math.abs(dz) === 5;
+          const door = (Math.abs(dx) === 5 && Math.abs(dz) <= 1) || (Math.abs(dz) === 5 && Math.abs(dx) <= 1);
+          put(x, y, z, NB); put(x, y - 1, z, NB);
+          for (let yy = y + 1; yy <= y + 6; yy++) put(x, yy, z, edge && !(door && yy <= y + 3) ? NB : B.AIR);
+          put(x, y + 7, z, NB);
+          if (edge && (Math.abs(dx) === 5 && Math.abs(dz) === 5)) pillar(x, z);
+          if (!edge && Math.abs(dx) === 3 && Math.abs(dz) === 3) put(x, y + 1, z, B.SOUL_SAND);
+        }
+      }
+    },
+  };
+})();

@@ -85,6 +85,10 @@
   item(315, 'LAVA_BUCKET', 'Lava Bucket', 'lava_bucket', { stack: 1, pours: B.LAVA });
   item(316, 'BONE_MEAL', 'Bone Meal', 'bone_meal');
   item(317, 'FLINT_STEEL', 'Flint and Steel', 'flint_steel', { stack: 1, tool: { kind: 'igniter', tier: -1, speed: 1, dur: 64, damage: 1 } });
+  item(360, 'CINDER_ROD', 'Cinder Rod', 'cinder_rod');
+  item(361, 'CINDER_ESSENCE', 'Cinder Essence', 'cinder_essence');
+  item(362, 'QUARTZ', 'Nether Quartz', 'quartz');
+  item(363, 'NETHER_BRICK', 'Nether Brick', 'nether_brick_item');
   item(318, 'SHIELD', 'Shield', 'shield', { stack: 1, tool: { kind: 'shield', tier: -1, speed: 1, dur: 336, damage: 1 } });
   // Armour: ids 340-355. slot 0 helmet, 1 chestplate, 2 leggings, 3 boots.
   //   points = armour icons (half each), tough = extra protection from big hits
@@ -121,7 +125,7 @@
   CC.flatTile = id => id >= 256 ? CC.ITEMS[id].tile : CC.ICON[id] ? CC.TILE[CC.ICON[id]] : CC.TEX_SIDE[id];
   // Experience needed to go from `level` to the next one.
   CC.xpForLevel = level => level < 16 ? 2 * level + 7 : level < 31 ? 5 * level - 38 : 9 * level - 158;
-  CC.ORE_XP = { [B.COAL_ORE]: [0, 2], [B.CRYSTAL_ORE]: [3, 7], [B.AMBER_ORE]: [3, 7] };
+  CC.ORE_XP = { [B.COAL_ORE]: [0, 2], [B.CRYSTAL_ORE]: [3, 7], [B.AMBER_ORE]: [3, 7], [B.QUARTZ_ORE]: [2, 5], [B.SPAWNER]: [15, 43] };
   CC.isBlock = id => id > 0 && id < 256;
 
   // Seconds to break block `id` holding item `held` (0 = instant).
@@ -162,11 +166,12 @@
   // ------------------------------------------------------ furnace data ---
   CC.FUEL = { 257: 80, 256: 5, [B.PLANKS]: 15, [B.LOG]: 15, [B.PALE_LOG]: 15, [B.TABLE]: 15, [B.CHEST]: 15 };
   for (let id = 280; id < 313; id++) if (CC.ITEMS[id] && CC.ITEMS[id].fuel) CC.FUEL[id] = CC.ITEMS[id].fuel;
+  CC.FUEL[360] = 120;   // a cinder rod burns for 12 items
   CC.FUEL[274] = 15; CC.FUEL[315] = 1000; CC.FUEL[73] = CC.FUEL[74] = CC.FUEL[75] = 5;
   CC.SMELT = {
     [B.IRON_ORE]: 258, [B.GOLD_ORE]: 259, [B.SAND]: B.GLASS, [B.COBBLE]: B.STONE, [B.CLAY]: B.BRICK,
     [B.LOG]: 257, [B.PALE_LOG]: 257, [B.CACTUS]: B.CLOTH_GREEN,
-    262: 263, 264: 265, 266: 267, 268: 269, 304: 305,
+    262: 263, 264: 265, 266: 267, 268: 269, 304: 305, [B.NETHERRACK]: 363,
   };
   CC.SMELT_TIME = 10;    // seconds per item
 
@@ -208,6 +213,9 @@
     { pattern: ['PP', 'PP', 'PP'], key: { P: [B.PLANKS] }, out: [B.DOOR, 3] },
     { pattern: ['WWW', 'PPP'], key: { W: [31, 32, 33, 34, 35, 36, 37, 38], P: [B.PLANKS] }, out: [B.BED, 1] },
     { pattern: ['S.S', 'SSS', 'S.S'], key: { S }, out: [B.LADDER, 3] },
+    { shapeless: [[360]], out: [361, 2] },
+    { pattern: ['BB', 'BB'], key: { B: [363] }, out: [B.NETHER_BRICKS, 1] },
+    { pattern: ['QQ', 'QQ'], key: { Q: [362] }, out: [B.QUARTZ_BLOCK, 1] },
     { pattern: ['GSG', 'SGS', 'GSG'], key: { G: [CC.I.BLAST_POWDER], S: [B.SAND] }, out: [B.TNT, 1] },
   ];
   CC.ARMOR_MATERIALS.forEach((mat, mi) => {
@@ -266,12 +274,12 @@
   CC.CREATIVE_TABS = {
     Building: [B.STONE, B.COBBLE, B.MOSSY, B.STONEBRICK, B.BRICK, B.PLANKS, B.LOG, B.PALE_LOG, B.SANDSTONE, B.GLASS, B.LAMP, B.TORCH,
       B.CLOTH_WHITE, B.CLOTH_RED, B.CLOTH_ORANGE, B.CLOTH_YELLOW, B.CLOTH_GREEN, B.CLOTH_BLUE, B.CLOTH_PURPLE, B.CLOTH_BLACK,
-      B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT],
+      B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
     Nature: [B.GRASS, B.DIRT, B.SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.CACTUS,
-      B.FLOWER_RED, B.FLOWER_YELLOW, B.TALLGRASS, B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.FARMLAND, B.LAVA, B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
+      B.FLOWER_RED, B.FLOWER_YELLOW, B.TALLGRASS, B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER, B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
     Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 318, 313, 314, 315],
     Armour: Array.from({ length: 16 }, (_, i) => 340 + i),
-    Items: [316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 270],
+    Items: [360, 361, 362, 363, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 270],
     Mobs: Object.values(CC.EGGS),
   };
 })();

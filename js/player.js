@@ -94,6 +94,9 @@
       this.inLava = feet === B.LAVA || waist === B.LAVA;
       this.headInWater = w.get(fx, Math.floor(this.y + this.eye), fz) === B.WATER;
       this.onLadder = !this.flying && !!(CC.CLIMB[feet] || CC.CLIMB[waist]);
+      this.inFire = feet === B.FIRE || waist === B.FIRE;
+      this.inPortal = !!(CC.PORTAL[feet] || CC.PORTAL[waist]);
+      const under = w.get(fx, Math.floor(this.y - 0.05), fz);
       const swimming = (this.inWater || this.inLava) && !this.flying;
 
       let mx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0), mz = (inp.fwd ? 1 : 0) - (inp.back ? 1 : 0);
@@ -102,6 +105,7 @@
       this.sprinting = inp.sprint && mz > 0 && !inp.sneak && inp.canSprint !== false;
       let speed = this.flying ? (inp.sprint ? 24 : 11) : inp.sneak ? 1.5 : this.sprinting ? 5.8 : 4.3;
       if (swimming) speed *= this.inLava ? 0.3 : 0.55;
+      if (under === B.SOUL_SAND && this.onGround && !this.flying) speed *= 0.45;   // soul sand drags at your feet
       if (this.onLadder) speed = Math.min(speed, 2.2);
       if (inp.slow) speed *= 0.35;                  // eating
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
@@ -176,7 +180,7 @@
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = world.get(x, y, z);
-      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2)) return { x, y, z, nx, ny, nz, id, t };
+      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2) && !CC.NOTARGET[id]) return { x, y, z, nx, ny, nz, id, t };
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }

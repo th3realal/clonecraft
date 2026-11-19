@@ -31,7 +31,13 @@
   let decayQ = [], worldSpawn = { x: 0, y: 80, z: 0 };
   let autoScale = 1, slowTime = 0, fastTime = 0;         // automatic resolution (see tick)
   const prof = { step: 0, terrain: 0, draw: 0, worst: 0, frame: 0, n: 0, built: 0, show: null };   // F3 profiler
-  let villagesDone = new Set();     // villages whose settlers have already moved in
+  // Dimensions. `world`, `ents` and `tiles` always point at the one you're in;
+  // dims holds both so the other keeps its blocks, mobs and chests while you're away.
+  let dim = 'overworld', dims = {};
+  let portals = { overworld: [], nether: [] };                 // known portal spots, so trips link up
+  let portalTime = 0, portalCool = 0, fireTimer = 0, spawnerTimer = 0, fireHurtT = 0;
+  let villagesDone = new Set();
+     // villages whose settlers have already moved in
   let bobPhase = 0, bobAmount = 0, swing = 0, openSky = 1, menuFrame = 0;
   let debugOn = false, debugTimer = 0, fps = 0, frames = 0, last = 0;
   const menuCam = { x: 0, y: 80, z: 0, yaw: 0 };
@@ -53,7 +59,7 @@
   if (stored.keys && stored.keys.sprint === 'KeyQ') stored.keys.sprint = 'KeyR';   // Q is now "drop item"
   const settings = Object.assign({
     fov: 70, sens: 100, invertY: false, volume: 80, bob: true, dayCycle: true, difficulty: 'normal',
-    dist: 8, brightness: 50, renderScale: 100, autoRes: true, gui: 'auto', smooth: true, fancyLeaves: true, clouds: true, showFps: false,
+    dist: 8, brightness: 50, renderScale: 100, autoRes: true, gui: 'auto', smooth: true, fancyLeaves: true, clouds: true, showFps: false, shaders: 'fancy',
   }, stored);
   settings.keys = Object.assign({}, DEFAULT_KEYS, stored.keys);
   const saveSettings = () => writeJSON(SETTINGS_KEY, settings);
@@ -65,6 +71,7 @@
     $('fps').classList.toggle('hidden', !settings.showFps);
     if (!settings.autoRes) autoScale = 1;
     if (renderer) renderer.scale = settings.renderScale / 100 * autoScale;
+    if (renderer && renderer.fxMode !== settings.shaders && renderer.setFx(settings.shaders) !== settings.shaders) settings.shaders = 'off';   // not supported here
     if (CC.smoothLight !== settings.smooth || CC.fastLeaves === settings.fancyLeaves) {
       CC.smoothLight = settings.smooth;
       CC.fastLeaves = !settings.fancyLeaves;
@@ -87,6 +94,7 @@
     Video: [
       ['range', 'dist', 'Render distance', 3, 16, 1, v => v + ' chunks'],
       ['range', 'brightness', 'Brightness', 0, 100, 5, v => v === 0 ? 'Moody' : v === 100 ? 'Bright' : v + '%'],
+      ['cycle', 'shaders', 'Shaders', ['off', 'fancy', 'ultra']],
       ['range', 'renderScale', 'Render scale', 50, 100, 10, v => v + '%'],
       ['toggle', 'autoRes', 'Auto resolution'],
       ['cycle', 'gui', 'GUI Scale', ['auto', 'small', 'normal', 'large']],
@@ -100,7 +108,7 @@
   };
   const OPTION_HELP = {
     General: 'Peaceful: no monsters, hunger refills. Hard: monsters hit harder and starving can kill.',
-    Video: 'Auto resolution lowers sharpness when the frame rate drops. Press F3 in game to see what is slow.',
+    Video: 'Shaders add sun shadows, glowing lights, clear water and swaying plants (Ultra: sharper, longer shadows). Auto resolution lowers sharpness when the frame rate drops. Press F3 in game to see what is slow.',
     Controls: 'Click a key, then press the new one. Esc cancels.',
   };
   const ACTIONS = [
@@ -276,6 +284,7 @@
   // A quiet world that turns slowly behind the title screen.
   function startMenuWorld() {
     world = new CC.World(20260);
+    dim = 'overworld';
     player = null;
     ents = new CC.Entities();
     let best = 0;
@@ -326,6 +335,10 @@
     { id: 'obsidian', name: 'Fire and Water', text: 'Get a block of obsidian', icon: B.OBSIDIAN, get: [B.OBSIDIAN] },
     { id: 'sleep', name: 'Sweet Dreams', text: 'Sleep through the night in a bed', icon: B.BED },
     { id: 'level', name: 'Seasoned', text: 'Reach experience level 10', icon: I.BONE_MEAL, check: p => p.level >= 10 },
+    { id: 'portal', name: 'Gateway', text: 'Light a nether portal', icon: B.OBSIDIAN },
+    { id: 'nether', name: 'Into the Fire', text: 'Enter the Nether', icon: B.NETHERRACK },
+    { id: 'fortress', name: 'Fortress of Flame', text: 'Walk into a nether fortress', icon: B.NETHER_BRICKS },
+    { id: 'rod', name: 'Cinder Hunter', text: 'Collect a Cinder Rod', icon: I.CINDER_ROD, get: [I.CINDER_ROD] },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
   ];
   const freshStats = () => ({ walked: 0, placed: 0, crafted: 0, kills: 0, biomes: [], meats: [], night: false, diedTonight: false });
@@ -591,6 +604,7 @@
 
     // Lava burns badly and sets you alight; water puts the fire out.
     if (p.inLava) { burning = 8; if ((lavaT += dt) >= 0.5) { lavaT = 0; hurtPlayer(4, 'lava'); } } else lavaT = 0.5;
+    if (p.inFire) { burning = Math.max(burning, 8); if ((fireHurtT += dt) >= 0.5) { fireHurtT = 0; hurtPlayer(1, 'fire'); } } else fireHurtT = 0.5;
     if (p.inWater) burning = 0;
     if (burning > 0 && state !== 'dead') { burning -= dt; if ((fireT += dt) >= 1) { fireT = 0; hurtPlayer(1, 'fire'); } }
     if (state === 'dead') return;
@@ -618,10 +632,15 @@
   // Saving. The small stuff (player, inventory, mobs, chests) is written every time.
   // Block edits are stored one chunk per entry, and only chunks that changed since the
   // last save are rewritten, so saving stays fast however much you have built.
-  const CHUNK_PREFIX = SAVE_KEY + '.c.';
-  function savedChunkKeys() {
+  const CHUNK_PREFIX = SAVE_KEY + '.c.', NETHER_PREFIX = SAVE_KEY + '.n.';
+  function savedChunkKeys(prefix) {
     const keys = [];
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CHUNK_PREFIX)) keys.push(k); } } catch (e) { /* storage unavailable */ }
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (prefix ? k.startsWith(prefix) : k.startsWith(CHUNK_PREFIX) || k.startsWith(NETHER_PREFIX))) keys.push(k);
+      }
+    } catch (e) { /* storage unavailable */ }
     return keys;
   }
   function save() {
@@ -633,15 +652,21 @@
       armor: inv.armor.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
       dead: state === 'dead' ? deathMsg : null,
       inv: inv.slots.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
-      tiles: [...tiles], entities: ents.save(), villages: [...villagesDone],
-      done, stats,
+      dim, portals,
+      tiles: [...dims.overworld.tiles], entities: dims.overworld.ents.save(),
+      netherTiles: [...dims.nether.tiles], netherEntities: dims.nether.ents.save(),
+      villages: [...villagesDone], done, stats,
     });
-    for (const key of world.dirtyEdits) {
-      const a = [];
-      for (const [i, id] of world.edits.get(key)) a.push(i, id);
-      if (!writeJSON(CHUNK_PREFIX + key, a)) ok = false;
+    for (const [d, prefix] of [['overworld', CHUNK_PREFIX], ['nether', NETHER_PREFIX]]) {
+      const w = dims[d].world;
+      for (const key of w.dirtyEdits) {
+        const a = [];
+        for (const [i, id] of w.edits.get(key)) a.push(i, id);
+        if (!writeJSON(prefix + key, a)) ok = false;
+      }
+      if (ok) { w.dirtyEdits.clear(); w.changed = false; }
     }
-    if (ok) { world.dirtyEdits.clear(); world.changed = false; } else toast('Could not save - browser storage is full');
+    if (!ok) toast('Could not save - browser storage is full');
   }
 
   const nextTick = () => new Promise(r => setTimeout(r, 0));
@@ -652,26 +677,34 @@
     await nextTick();
     if (world) world.dispose(renderer);
 
-    let seed, edits = new Map();
+    let seed, edits = new Map(), netherEdits = new Map();
     if (saved) {
       seed = saved.seed; seedText = saved.seedText; mode = saved.mode;
-      const load = (key, a) => { const m = new Map(); for (let i = 0; i < a.length; i += 2) m.set(a[i], a[i + 1]); edits.set(Number(key), m); };
-      for (const key in saved.edits || {}) load(key, saved.edits[key]);                     // older saves kept every edit in one entry
-      for (const k of savedChunkKeys()) { const a = readJSON(k); if (a) load(k.slice(CHUNK_PREFIX.length), a); }
+      const load = (into, key, a) => { const m = new Map(); for (let i = 0; i < a.length; i += 2) m.set(a[i], a[i + 1]); into.set(Number(key), m); };
+      for (const key in saved.edits || {}) load(edits, key, saved.edits[key]);                // older saves kept every edit in one entry
+      for (const k of savedChunkKeys(CHUNK_PREFIX)) { const a = readJSON(k); if (a) load(edits, k.slice(CHUNK_PREFIX.length), a); }
+      for (const k of savedChunkKeys(NETHER_PREFIX)) { const a = readJSON(k); if (a) load(netherEdits, k.slice(NETHER_PREFIX.length), a); }
     } else {
       seedText = seedInput.trim() || String((Math.random() * 1e9) | 0);
       seed = /^-?\d+$/.test(seedText) ? Number(seedText) | 0 : CC.hashString(seedText) | 0;
       mode = chosenMode;
       for (const k of savedChunkKeys()) localStorage.removeItem(k);                         // a new world replaces the old one
     }
-    world = new CC.World(seed, edits);
-    if (saved && saved.edits) for (const key of edits.keys()) world.dirtyEdits.add(key);   // move an older save to the new layout
+    // Both dimensions exist from the start; the Nether only generates terrain once you go there.
+    dims = {
+      overworld: { world: new CC.World(seed, edits), ents: new CC.Entities(), tiles: new Map(saved && saved.tiles || []) },
+      nether: { world: new CC.World(seed, netherEdits, 'nether'), ents: new CC.Entities(), tiles: new Map(saved && saved.netherTiles || []) },
+    };
+    if (saved && saved.edits) for (const key of edits.keys()) dims.overworld.world.dirtyEdits.add(key);   // move an older save to the new layout
+    if (saved) { dims.overworld.ents.load(saved.entities); dims.nether.ents.load(saved.netherEntities); }
+    dim = (saved && saved.dim) || 'overworld';
+    portals = (saved && saved.portals) || { overworld: [], nether: [] };
+    portalTime = 0; portalCool = 0;
+    ({ world, ents, tiles } = dims[dim]);
     player = new CC.Player(world);
     player.level = 0; player.xp = 0;
     inv.armor.fill(null);
     charge = 10; blocking = false; burning = (saved && saved.burning) || 0; sleeping = 0; decayQ = [];
-    ents = new CC.Entities();
-    tiles = new Map(saved && saved.tiles || []);
     villagesDone = new Set(saved && saved.villages || []);
     drawing = 0; shake = 0; tradingWith = null; lastFoe = null;
     done = (saved && saved.done) || {};
@@ -685,7 +718,6 @@
       time = saved.time;
       saved.inv.forEach((s, i) => { inv.slots[i] = s ? { id: s[0], count: s[1], dmg: s[2] || 0 } : null; });
       inv.sel = saved.sel || 0;
-      ents.load(saved.entities);
     } else {
       // Look outward in a spiral for dry land to start on.
       let sx = 0, sz = 0;
@@ -730,7 +762,8 @@
   function quitToTitle() {
     save();
     unlock();
-    world.dispose(renderer);
+    for (const d in dims) dims[d].world.dispose(renderer);
+    dims = {};
     startMenuWorld();
     setState('title');
   }
@@ -751,6 +784,7 @@
       if (sup && nx + sup[0] === x && ny + sup[1] === y && nz + sup[2] === z) popBlock(nx, ny, nz, id);
     }
     if (CC.FALLS[world.get(x, y + 1, z)]) settle(x, y + 1, z);         // sand and gravel fall
+    for (const [dx, dy, dz] of SIX) if (CC.PORTAL[world.get(x + dx, y + dy, z + dz)]) collapsePortal(x + dx, y + dy, z + dz);   // a broken frame shuts the portal
     for (const [dx, dy, dz] of NEIGHBOURS) {
       const n = world.get(x + dx, y + dy, z + dz);
       if (isLiquid(n) && world.get(x, y, z) === B.AIR) {
@@ -941,6 +975,7 @@
       hudDirty = true;
     }
     if (CC.FALLS[id]) settle(x, y, z);
+    if (id === B.WATER && dim === 'nether') { world.set(x, y, z, B.AIR); CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2); return; }
     if (isLiquid(id)) { waterQ.push([x, y, z]); waterBudget = id === B.LAVA ? 12 : 48; liquidContact(x, y, z); }
   }
 
@@ -953,6 +988,14 @@
       world.set(t.x, t.y, t.z, flip(t.id));
       if (CC.DOOR[world.get(t.x, other, t.z)]) world.set(t.x, other, t.z, flip(world.get(t.x, other, t.z)));
       CC.sound('place');
+      return;
+    }
+    if (kind === 'bed' && dim === 'nether') {                     // beds don't work down here...
+      const bi = CC.bedInfo(t.id), d = CC.DIRS[bi.facing], k = bi.head ? -1 : 1;
+      world.set(t.x, t.y, t.z, B.AIR);
+      if (CC.BASE[world.get(t.x + d[0] * k, t.y, t.z + d[2] * k)] === B.BED) world.set(t.x + d[0] * k, t.y, t.z + d[2] * k, B.AIR);
+      explode(t.x + 0.5, t.y + 0.5, t.z + 0.5, 5, null);
+      for (let n = 0; n < 8; n++) placeFire(t.x + Math.floor(Math.random() * 7) - 3, t.y + Math.floor(Math.random() * 3) - 1, t.z + Math.floor(Math.random() * 7) - 3);
       return;
     }
     if (kind === 'bed') {
@@ -1053,6 +1096,14 @@
     },
     explode: (x, y, z, power, src) => explode(x, y, z, power, src),
     addXp: v => addXp(v),
+    fireball: (mob, t) => {                                       // a Cinder hurls a fireball
+      const sx = mob.x, sy = mob.y + 1.4, sz = mob.z;
+      const dx = t.x - sx, dy = t.y + (t.h || 1.6) * 0.5 - sy, dz = t.z - sz, l = Math.hypot(dx, dy, dz) || 1, v = 14, s = 0.06;
+      ents.addArrow(sx, sy, sz, (dx / l + (Math.random() - 0.5) * s) * v, (dy / l + (Math.random() - 0.5) * s) * v, (dz / l + (Math.random() - 0.5) * s) * v, mob, false, true);
+      CC.sound('fizz', Math.max(0, 1 - Math.hypot(sx - player.x, sz - player.z) / 24));
+    },
+    ignitePlayer: s => { if (mode === 'survival') burning = Math.max(burning, s); },
+    placeFire: (x, y, z) => placeFire(x, y, z),
     breed: (a, b) => {
       a.love = b.love = 0; a.breedCD = b.breedCD = 300;
       const baby = ents.addMob(a.type, (a.x + b.x) / 2, Math.max(a.y, b.y) + 0.1, (a.z + b.z) / 2);
@@ -1166,6 +1217,12 @@
       if (!CC.REPLACEABLE[t.id]) { x += t.nx; y += t.ny; z += t.nz; }
       const cur = world.get(x, y, z);
       if (y < 1 || y >= CC.HEIGHT || !(CC.REPLACEABLE[cur] || CC.SUPPORT[cur])) return false;
+      if (dim === 'nether' && item.pours === B.WATER) {          // water boils away instantly in the Nether
+        CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2);
+        if (mode === 'survival') inv.slots[inv.sel] = { id: I.BUCKET, count: 1, dmg: 0 };
+        swing = 1; hudDirty = true;
+        return true;
+      }
       world.set(x, y, z, item.pours);
       waterQ.push([x, y, z]); waterBudget = item.pours === B.LAVA ? 12 : 48;
       liquidContact(x, y, z);
@@ -1184,10 +1241,17 @@
     const above = world.get(t.x, t.y + 1, t.z);
     const spend = () => { if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null; hudDirty = true; swing = 1; };
     if (tool && tool.kind === 'igniter') {
-      if (t.id !== B.TNT) return true;
-      world.set(t.x, t.y, t.z, B.AIR);
-      ents.addPrimed(t.x + 0.5, t.y, t.z + 0.5, 4);
-      CC.sound('hiss'); wearTool(1); swing = 1;
+      swing = 1;
+      if (t.id === B.TNT) {
+        world.set(t.x, t.y, t.z, B.AIR);
+        ents.addPrimed(t.x + 0.5, t.y, t.z + 0.5, 4);
+        CC.sound('hiss'); wearTool(1);
+        return true;
+      }
+      const x = t.x + t.nx, y = t.y + t.ny, z = t.z + t.nz;
+      if (world.get(x, y, z) !== B.AIR) return true;
+      if (lightPortal(x, y, z)) { CC.sound('boom', 0.3); wearTool(1); award('portal'); return true; }
+      if (placeFire(x, y, z, true)) { CC.sound('fizz', 0.6); wearTool(1); }
       return true;
     }
     if (s.id === I.BONE_MEAL) {
@@ -1317,10 +1381,191 @@
     }
   }
 
+  // ---------------------------------------------------------------- fire ---
+  // Fire needs something to stand on or something burnable beside it. It burns out after
+  // a while, except on netherrack, and spreads to wood, leaves, cloth and the like.
+  function canBurnAt(x, y, z) {
+    if (CC.SOLID[world.get(x, y - 1, z)]) return true;
+    for (const [dx, dy, dz] of SIX) if (CC.FLAMMABLE[world.get(x + dx, y + dy, z + dz)]) return true;
+    return false;
+  }
+  function placeFire(x, y, z, byPlayer) {
+    const id = world.get(x, y, z);
+    if (y < 1 || y >= CC.HEIGHT - 1 || (id !== B.AIR && !(CC.SHAPE[id] === 1 && !CC.CROP[id])) || !canBurnAt(x, y, z)) return false;
+    if (world.fires.size > 400 && !byPlayer) return false;     // keep a runaway blaze from slowing the game down
+    world.set(x, y, z, B.FIRE);
+    return true;
+  }
+  function tickFire(dt) {
+    for (const [key, f] of world.fires) {
+      const [x, y, z] = f;
+      if (!world.chunk(x >> 4, z >> 4)) continue;
+      if (world.get(x, y, z) !== B.FIRE) { world.fires.delete(key); continue; }
+      const below = world.get(x, y - 1, z);
+      if (below === B.NETHERRACK) continue;                      // netherrack burns forever
+      if (!canBurnAt(x, y, z)) { world.set(x, y, z, B.AIR); continue; }
+      f.age = (f.age || 0) + dt;
+      if (f.age > (f.life || (f.life = 4 + Math.random() * 8))) { world.set(x, y, z, B.AIR); continue; }
+      // Burn neighbouring blocks away (TNT gets lit instead), and jump to nearby air beside fuel.
+      for (const [dx, dy, dz] of SIX) {
+        const nx = x + dx, ny = y + dy, nz = z + dz, n = world.get(nx, ny, nz);
+        if (!CC.FLAMMABLE[n] || Math.random() > dt * 0.15) continue;
+        if (n === B.TNT) { world.set(nx, ny, nz, B.AIR); ents.addPrimed(nx + 0.5, ny, nz + 0.5, 1 + Math.random()); continue; }
+        world.set(nx, ny, nz, Math.random() < 0.6 ? B.FIRE : B.AIR);
+        afterRemove(nx, ny, nz);
+      }
+      if (Math.random() < dt * 0.3) placeFire(x + Math.floor(Math.random() * 3) - 1, y + Math.floor(Math.random() * 4) - 1, z + Math.floor(Math.random() * 3) - 1);
+    }
+  }
+
+  // ------------------------------------------------------------- portals ---
+  // A portal is an obsidian frame (corners optional) with an inside between 2x3 and 21x21.
+  // Lighting fire inside it fills the inside with portal blocks.
+  function lightPortal(x, y, z) {
+    const open = id => id === B.AIR || id === B.FIRE;
+    for (const [ax, az, pid] of [[1, 0, B.PORTAL], [0, 1, B.PORTAL_Z]]) {
+      let by = y;
+      while (by > y - 21 && open(world.get(x, by - 1, z))) by--;
+      if (world.get(x, by - 1, z) !== B.OBSIDIAN) continue;
+      let lo = 0, hi = 0;
+      while (lo < 22 && open(world.get(x - ax * (lo + 1), by, z - az * (lo + 1)))) lo++;
+      while (hi < 22 && open(world.get(x + ax * (hi + 1), by, z + az * (hi + 1)))) hi++;
+      const w = lo + hi + 1, x0 = x - ax * lo, z0 = z - az * lo;
+      if (w < 2 || w > 21) continue;
+      let h = 0;
+      while (h < 22 && open(world.get(x0, by + h, z0))) h++;
+      if (h < 3 || h > 21) continue;
+      let ok = true;
+      for (let u = 0; u < w && ok; u++) {
+        const cx = x0 + ax * u, cz = z0 + az * u;
+        ok = world.get(cx, by - 1, cz) === B.OBSIDIAN && world.get(cx, by + h, cz) === B.OBSIDIAN;
+        for (let v = 0; v < h && ok; v++) ok = open(world.get(cx, by + v, cz));
+      }
+      for (let v = 0; v < h && ok; v++) ok = world.get(x0 - ax, by + v, z0 - az) === B.OBSIDIAN && world.get(x0 + ax * w, by + v, z0 + az * w) === B.OBSIDIAN;
+      if (!ok) continue;
+      for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) world.set(x0 + ax * u, by + v, z0 + az * u, pid);
+      rememberPortal(dim, x0, by, z0, ax);
+      return true;
+    }
+    return false;
+  }
+  function rememberPortal(d, x, y, z, ax) {
+    const list = portals[d];
+    if (!list.some(p => Math.abs(p[0] - x) < 3 && Math.abs(p[1] - y) < 3 && Math.abs(p[2] - z) < 3)) list.push([x, y, z, ax]);
+  }
+  function collapsePortal(x, y, z) {
+    const todo = [[x, y, z]], seen = new Set();
+    while (todo.length && seen.size < 600) {
+      const [cx, cy, cz] = todo.pop(), k = cx + ',' + cy + ',' + cz;
+      if (seen.has(k) || !CC.PORTAL[world.get(cx, cy, cz)]) continue;
+      seen.add(k);
+      world.set(cx, cy, cz, B.AIR);
+      for (const [dx, dy, dz] of SIX) todo.push([cx + dx, cy + dy, cz + dz]);
+    }
+    if (seen.size) CC.sound('fizz', 0.5);
+  }
+
+  // Swap which dimension is live. The one you leave keeps its blocks and mobs, but its
+  // chunk meshes are freed (they're rebuilt when you come back).
+  function switchDim(to) {
+    for (const c of world.chunks.values()) { renderer.free(c); c.dirty = true; }
+    world.urgent.length = 0;
+    dim = to;
+    ({ world, ents, tiles } = dims[dim]);
+    player.world = world;
+    waterQ = []; decayQ = []; target = null; targetMob = null; breakProgress = 0;
+  }
+  // Generate (and light-mesh) the area around a spot so you don't arrive in the void.
+  function prepareArea(x, z) {
+    const cx = Math.floor(x) >> 4, cz = Math.floor(z) >> 4;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (!world.chunk(cx + dx, cz + dz)) world.generateChunk(cx + dx, cz + dz);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) CC.mesher.build(world, world.chunk(cx + dx, cz + dz), renderer);
+  }
+  // Step through a portal. Distances in the Nether are 8 times shorter, so (x, z) is
+  // divided or multiplied by 8. An existing portal near that spot is reused; otherwise
+  // a new one is built, with a small obsidian ledge to stand on.
+  function travel() {
+    const toNether = dim === 'overworld', scale = toNether ? 1 / 8 : 8;
+    const tx = Math.floor(player.x * scale), tz = Math.floor(player.z * scale);
+    switchDim(toNether ? 'nether' : 'overworld');
+    const range = toNether ? 16 : 128;
+    let found = null;
+    const known = portals[dim].slice().sort((a, b) => Math.hypot(a[0] - tx, a[2] - tz) - Math.hypot(b[0] - tx, b[2] - tz));
+    for (const p of known) {
+      if (Math.hypot(p[0] - tx, p[2] - tz) > range) break;
+      prepareArea(p[0], p[2]);
+      if (CC.PORTAL[world.get(p[0], p[1], p[2])]) { found = p; break; }
+      portals[dim].splice(portals[dim].indexOf(p), 1);           // that one was broken
+    }
+    if (!found) found = buildPortal(tx, tz);
+    prepareArea(found[0], found[2]);
+    const [px, py, pz, ax] = found;
+    player.x = px + (ax ? 1 : 0.5); player.z = pz + (ax ? 0.5 : 1); player.y = py + 0.01;
+    player.vx = player.vy = player.vz = 0; player.fallPeak = player.y;
+    player.yaw = ax ? 0 : Math.PI / 2;
+    lastX = player.x; lastZ = player.z;
+    portalTime = 0; portalCool = 3;
+    CC.sound('boom', 0.4);
+    if (dim === 'nether') award('nether');
+    hudDirty = true;
+    save();
+  }
+  function buildPortal(tx, tz) {
+    prepareArea(tx, tz);
+    let y0 = -1;
+    const roomy = (x, y, z) => { for (let u = -1; u <= 2; u++) for (let v = 0; v < 4; v++) for (let w = -1; w <= 1; w++) if (CC.SOLID[world.get(x + u, y + v, z + w)] || world.get(x + u, y + v, z + w) === B.LAVA) return false; return true; };
+    if (dim === 'nether') {
+      // Look for an open pocket above solid ground, between the lava sea and the roof.
+      search: for (let r = 0; r <= 8; r += 2) for (let dz = -r; dz <= r; dz += 2) for (let dx = -r; dx <= r; dx += 2) {
+        for (let y = 100; y > CC.NETHER_LAVA + 1; y--) {
+          if (CC.SOLID[world.get(tx + dx, y - 1, tz + dz)] && roomy(tx + dx, y, tz + dz)) { tx += dx; tz += dz; y0 = y; break search; }
+        }
+      }
+      if (y0 < 0) y0 = 70;                                        // nowhere open: carve a room
+    } else {
+      y0 = world.surface(tx, tz) + 1;
+      if (y0 < CC.SEA + 1) y0 = CC.SEA + 2;
+    }
+    for (let u = -2; u <= 3; u++) for (let v = 0; v <= 4; v++) for (let w = -1; w <= 1; w++) world.set(tx + u, y0 + v, tz + w, B.AIR);
+    for (let u = -2; u <= 3; u++) for (let w = -1; w <= 1; w++) world.set(tx + u, y0 - 1, tz + w, B.OBSIDIAN);   // a ledge to stand on
+    for (let u = -1; u <= 2; u++) for (let v = -1; v <= 3; v++) {
+      const frame = u === -1 || u === 2 || v === -1 || v === 3;
+      world.set(tx + u, y0 + v, tz, frame ? B.OBSIDIAN : B.PORTAL);
+    }
+    rememberPortal(dim, tx, y0, tz, 1);
+    return [tx, y0, tz, 1];
+  }
+
+  // ------------------------------------------------------------ spawners ---
+  // A spawner wakes when you come within 16 blocks and every 10-40 seconds summons
+  // two to four Cinders nearby (up to six around it at once).
+  function tickSpawners(dt) {
+    for (const [key, s] of world.spawners) {
+      const [x, y, z] = s;
+      if (!world.chunk(x >> 4, z >> 4)) continue;
+      if (world.get(x, y, z) !== B.SPAWNER) { world.spawners.delete(key); continue; }
+      if (Math.hypot(player.x - x, player.y - y, player.z - z) > 16) continue;
+      if (Math.random() < dt * 2) ents.particles('spark', x + Math.random(), y + Math.random(), z + Math.random(), 1, 0.3);
+      if (s.wait === undefined) s.wait = 2 + Math.random() * 4;
+      if ((s.wait -= dt) > 0) continue;
+      s.wait = 10 + Math.random() * 30;
+      if (!settings || settings.difficulty === 'peaceful') continue;
+      const near = ents.mobs.filter(m => m.type === 'cinder' && !m.dead && Math.hypot(m.x - x, m.z - z) < 9).length;
+      for (let n = 2 + Math.floor(Math.random() * 3), k = 0; n > 0 && k < 20 && near + (4 - n) < 6; k++) {
+        const sx = x + Math.floor(Math.random() * 9) - 4, sy = y + Math.floor(Math.random() * 3) - 1, sz = z + Math.floor(Math.random() * 9) - 4;
+        if (CC.SOLID[world.get(sx, sy, sz)] || CC.SOLID[world.get(sx, sy + 1, sz)]) continue;
+        ents.addMob('cinder', sx + 0.5, sy + 0.1, sz + 0.5);
+        ents.particles('smoke', sx + 0.5, sy + 1, sz + 0.5, 6, 0.8);
+        n--;
+      }
+    }
+  }
+
   // Settlers (and a guard) move into a village the first time you come near it.
   // Their stock refills each morning; sheared sheep regrow their wool.
   let lastTime = 0;
   function tickVillages(dt) {
+    if (dim !== 'overworld') return;
     for (const v of CC.Villages.near(world.gen, player.x, player.z, 80)) {
       if (Math.hypot(player.x - v.x, player.z - v.z) < v.radius) award('village');
       const loaded = (x, z) => !!world.chunk(Math.floor(x) >> 4, Math.floor(z) >> 4);
@@ -1395,6 +1640,16 @@
     }
     if ((furnaceTimer += dt) >= 0.1) { tickFurnaces(furnaceTimer); furnaceTimer = 0; }
     if ((cropTimer += dt) >= 1) { tickCrops(cropTimer); cropTimer = 0; }
+    if ((fireTimer += dt) >= 0.25) { tickFire(fireTimer); fireTimer = 0; }
+    if ((spawnerTimer += dt) >= 0.5) { tickSpawners(spawnerTimer); spawnerTimer = 0; }
+    // Standing in a portal: after 4 seconds (instantly in Creative) you're pulled through.
+    // After arriving you have to step out once before the portal will take you back.
+    if (!player.inPortal) portalCool = 0;
+    if (player.inPortal && !portalCool) {
+      portalTime += dt;
+      if (portalTime >= (mode === 'creative' ? 0.3 : 4)) { travel(); return; }
+    } else portalTime = Math.max(0, portalTime - dt * 2);
+    if (dim === 'nether' && CC.Fortresses.inside(world.gen, player.x, player.y, player.z)) award('fortress');
     if ((villageTimer += dt) >= 2) { tickVillages(villageTimer); villageTimer = 0; }
     lastFoeT -= dt;
     if (tradingWith && state !== 'inventory') { tradingWith.trading = false; tradingWith = null; }
@@ -1514,6 +1769,12 @@
       glow: lerp3([0.1 * dayF, 0.08 * dayF, 0.04 * dayF], [0.85, 0.4, 0.12], sunset * 0.8),
       spec: dayF * 1.4,
     };
+    if (dim === 'nether') {                                       // red haze, no sky, and a little ambient light
+      Object.assign(env, {
+        noSky: true, clouds: false, night: 0, spec: 0, skyTop: [0.24, 0.05, 0.04], fog: [0.2, 0.03, 0.02], glow: [0, 0, 0],
+        skyColor: [0, 0, 0], minLight: 0.2 + settings.brightness * 0.002, fogNear: Math.min(fogFar, 72) * 0.3, fogFar: Math.min(fogFar, 72),
+      });
+    }
     if (underwater) {
       env.fog = [0.05 * day, 0.2 * day, 0.45 * day];
       env.fogNear = 0; env.fogFar = 28;
@@ -1592,6 +1853,7 @@
     $('hurt').style.opacity = Math.min(1, hurtFlash * 2.2);
     $('fire').style.opacity = burning > 0 && mode === 'survival' ? 0.75 + Math.sin(seconds * 20) * 0.15 : 0;
     $('sleep').style.opacity = sleeping > 0 ? Math.min(1, (2 - sleeping) * 1.2) : 0;
+    $('portal').style.opacity = Math.min(1, portalTime / 4 * 0.85 + (player.inPortal ? 0.15 : 0));
     const c = Math.min(1, charge * attackSpeed());
     $('charge').style.opacity = c < 1 && state === 'playing' ? 1 : 0;
     $('charge').firstChild.style.width = (c * 100) + '%';
@@ -1748,6 +2010,7 @@
   $('btn-quit').onclick = $('btn-quit2').onclick = quitToTitle;
   $('btn-respawn').onclick = () => {
     const p = player;
+    if (dim !== 'overworld') { switchDim('overworld'); prepareArea(spawn.x, spawn.z); }
     if (spawn.bed && world.chunk(spawn.bed[0] >> 4, spawn.bed[2] >> 4) && CC.BASE[world.get(spawn.bed[0], spawn.bed[1], spawn.bed[2])] !== B.BED) {
       spawn = worldSpawn; toast('Your bed is gone');
     }
@@ -1773,7 +2036,8 @@
   requestAnimationFrame(frame);
   if (demo) startWorld(null, 'demo', /survival/.test(location.search) ? 'survival' : 'creative');
   CC.debug = {
-    tick, openOptions, openAchievements, award, give, ui, setTime(t) { time = t; },
+    get dim() { return dim; }, get dims() { return dims; }, get portals() { return portals; }, travel, lightPortal, placeFire,
+    tick, openOptions, openAchievements, award, give, ui, setTime(t) { time = t; }, applySettings, get renderer() { return renderer; },
     get done() { return done; }, get stats() { return stats; }, get state() { return state; }, get world() { return world; },
     get player() { return player; }, get ents() { return ents; }, get tiles() { return tiles; }, get target() { return target; },
     get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, get spawn() { return spawn; }, get decay() { return decayQ.length; },

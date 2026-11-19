@@ -192,18 +192,28 @@
   // --------------------------------------------------------------- world ---
   CC.World = class {
     // edits: Map(chunkKey -> Map(blockIndex -> id)) - every change the player made.
-    constructor(seed, edits) {
+    // kind: 'overworld' (default) or 'nether'
+    constructor(seed, edits, kind) {
       this.seed = seed;
-      this.gen = new CC.Generator(seed);
+      this.kind = kind || 'overworld';
+      this.gen = this.kind === 'nether' ? new CC.NetherGenerator(seed) : new CC.Generator(seed);
       this.chunks = new Map();
       this.edits = edits || new Map();
       this.crops = new Map();  // "x,y,z" -> [x, y, z] for every crop block in loaded chunks (they grow over time)
+      this.fires = new Map();     // "x,y,z" -> [x, y, z] fire blocks (they burn out or spread)
+      this.spawners = new Map();  // "x,y,z" -> [x, y, z] mob spawners
       this.dirtyEdits = new Set();   // chunk keys whose edits changed since the last save
       this.urgent = [];        // chunks to re-mesh right away after an edit
       this.changed = false;    // something needs saving
       this.offsets = [];
       this.offsetsR = -1;
       this.frame = 0;
+    }
+
+    // Blocks that do things over time (crops, fire, spawners) are kept in lists so they can be ticked.
+    track(x, y, z, id) {
+      const list = CC.CROP[id] ? this.crops : id === CC.B.FIRE ? this.fires : id === CC.B.SPAWNER ? this.spawners : null;
+      if (list) list.set(x + ',' + y + ',' + z, [x, y, z]);
     }
 
     chunk(cx, cz) { return this.chunks.get(CC.chunkKey(cx, cz)); }
@@ -221,7 +231,7 @@
       if (!c) return;
       const lx = x & 15, lz = z & 15, i = (y * 16 + lz) * 16 + lx;
       if (c.blocks[i] === id) return;
-      if (CC.CROP[id]) this.crops.set(x + ',' + y + ',' + z, [x, y, z]);
+      this.track(x, y, z, id);
       c.blocks[i] = id;
       if (y > c.maxY) c.maxY = y;
       let e = this.edits.get(key);
@@ -247,10 +257,10 @@
       const c = new CC.Chunk(cx, cz);
       this.gen.generate(c);
       const e = this.edits.get(CC.chunkKey(cx, cz));
-      if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id]) (c.crops || (c.crops = [])).push(i); }
+      if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id] || id === CC.B.FIRE || id === CC.B.SPAWNER) (c.crops || (c.crops = [])).push(i); }
       for (const i of c.crops || []) {
         const x = cx * 16 + (i & 15), y = i >> 8, z = cz * 16 + ((i >> 4) & 15);
-        if (CC.CROP[c.blocks[i]]) this.crops.set(x + ',' + y + ',' + z, [x, y, z]);
+        this.track(x, y, z, c.blocks[i]);
       }
       let y = H - 1;
       scan: for (; y > 0; y--) {

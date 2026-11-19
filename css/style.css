@@ -265,3 +265,4 @@ h2.death { font-size: 2.6rem; margin-bottom: 0.2rem; text-shadow: 0.2rem 0.2rem 
 .inv .slots.armor { grid-template-columns: var(--s); align-content: space-between; }
 .inv .slots.armor .slot:empty { background: #8b8b8b var(--ghost) center / 78% no-repeat; background-blend-mode: luminosity; }
 .inv .slots.armor .slot:empty::before { content: ""; position: absolute; inset: 0.13rem; background: rgba(139, 139, 139, 0.72); }
+#portal { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(150, 60, 230, 0.35), rgba(80, 10, 160, 0.85)); }

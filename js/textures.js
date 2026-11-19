@@ -799,12 +799,92 @@
   tile('sentinel_core', (d, r) => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, mix([255, 230, 150], [230, 120, 20], Math.min(1, Math.hypot(x - 15.5, y - 15.5) / 18)));
   });
+
+  // ----------------------------------------------------------------- nether ---
+  tile('netherrack', (d, r) => {
+    cells(d, r, 18, [112, 42, 40], 0.35, 0.62);
+    speckle(d, r, 40, 1.25); speckle(d, r, 30, 0.7);
+  });
+  tile('soul_sand', (d, r) => {
+    surface(d, r, [86, 64, 50], 0.22, 0.16);
+    for (let i = 0; i < 10; i++) disc(d, 2 + r() * 28, 2 + r() * 28, 1.2 + r() * 1.6, [52, 38, 30], r);
+  });
+  tile('glowstone', (d, r) => {
+    cells(d, r, 14, [236, 196, 110], 0.4, 0.6);
+    for (let i = 0; i < 14; i++) disc(d, r() * 32, r() * 32, 1 + r() * 1.5, [255, 244, 190]);
+  });
+  tile('ore_quartz', (d, r) => {
+    cells(d, r, 18, [112, 42, 40], 0.35, 0.62);
+    for (let i = 0; i < 7; i++) { const x = 3 + r() * 24, y = 3 + r() * 24; line(d, x, y, x + 2 + r() * 4, y - 1 - r() * 3, 1.6, [236, 228, 218]); }
+  });
+  tile('nether_bricks', (d, r) => bricks(d, r, [62, 26, 32], [30, 12, 16], 16, 8, 0.25));
+  tile('quartz_block', (d, r) => { surface(d, r, [232, 226, 218], 0.05, 0.04); frame(d, 1, [210, 204, 196], r); });
+  tile('spawner', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const bar = x % 8 < 2 || y % 8 < 2 || x > 29 || y > 29;
+      px(d, x, y, mul([40, 44, 54], bar ? 0.9 + r() * 0.3 : 1), bar ? 255 : 0);
+    }
+  });
+  tile('fire', (d, r) => {
+    const n = blotch(r, 6);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const h = (y / S) + (n(x, y * 0.5) - 0.5) * 0.45 + Math.abs(x - 15.5) / 40;   // taller flames in the middle
+      if (h < 0.42) { px(d, x, y, [0, 0, 0], 0); continue; }
+      px(d, x, y, h > 0.85 ? [255, 236, 140] : h > 0.65 ? [252, 170, 40] : [226, 84, 20]);
+    }
+  });
+  tile('portal', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const a = Math.atan2(y - 15.5, x - 15.5), q = Math.hypot(x - 15.5, y - 15.5);
+      const swirl = Math.sin(a * 3 + q * 0.5) * 0.5 + 0.5;
+      px(d, x, y, mix([60, 10, 120], [200, 110, 255], swirl * 0.8 + r() * 0.2), 170);
+    }
+  });
+  tile('cinder_core', (d, r) => {
+    surface(d, r, [92, 30, 18], 0.25, 0.14);
+    for (let i = 0; i < 8; i++) { let x = r() * 32, y = r() * 32; for (let k = 0; k < 8; k++) { px(d, x | 0, y | 0, [255, 150, 40]); x += r() * 2 - 1; y += r() * 2 - 1; } }
+  });
+  tile('cinder_face', (d, r) => {
+    surface(d, r, [92, 30, 18], 0.25, 0.14);
+    rect(d, 5, 11, 12, 15, [255, 236, 120]); rect(d, 19, 11, 26, 15, [255, 236, 120]);
+    rect(d, 10, 21, 21, 23, [255, 130, 30]);
+  });
+  tile('cinder_rod_block', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, mul([255, 160, 40], (y % 8 < 2 ? 0.6 : 1) * (0.9 + r() * 0.2)));
+  });
+  tile('fireball', (d, r) => surface(d, r, [255, 130, 30], 0.3, 0.2));
+  tile('ash_skin', (d, r) => {
+    surface(d, r, [70, 62, 60], 0.16, 0.12);
+    for (let i = 0; i < 6; i++) { let x = r() * 32, y = r() * 32; for (let k = 0; k < 6; k++) { px(d, x | 0, y | 0, [220, 90, 30]); x += r() * 2 - 1; y += 1; } }
+  });
+  tile('ash_face', (d, r) => {
+    surface(d, r, [70, 62, 60], 0.16, 0.12);
+    rect(d, 5, 11, 11, 14, [255, 120, 30]); rect(d, 20, 11, 26, 14, [255, 120, 30]);
+    rect(d, 9, 21, 22, 23, [30, 24, 24]);
+  });
+  tile('ash_cloth', (d, r) => { surface(d, r, [92, 70, 44], 0.14, 0.12); for (let x = 0; x < S; x++) if (r() < 0.4) rect(d, x, 27 + ((r() * 4) | 0), x, 31, [60, 46, 30]); });
+  tile('gold_bar', (d, r) => surface(d, r, [244, 204, 70], 0.08, 0.08));
+
+  // Nether items
+  tile('cinder_rod', d => { line(d, 8, 25, 24, 7, 3, [255, 160, 40]); for (let t = 0; t < 1; t += 0.2) stamp(d, 8 + t * 16, 25 - t * 18, 3.2, [200, 90, 20]); finish(d); });
+  tile('cinder_essence', (d, r) => { blob(d, 16, 20, 10, 6, [255, 150, 30], r, 0.2); blob(d, 15, 15, 5, 4, [255, 210, 80], r, 0.2); speckle(d, r, 30, 1.3); finish(d); });
+  tile('quartz', d => {
+    poly(d, [[9, 22], [14, 6], [19, 6], [23, 22], [16, 27]], [236, 228, 218]);
+    poly(d, [[14, 6], [19, 6], [16, 14]], [255, 255, 255]);
+    finish(d);
+  });
+  tile('nether_brick_item', (d, r) => {
+    poly(d, [[5, 15], [17, 10], [28, 14], [16, 19]], [96, 40, 46], r);
+    poly(d, [[5, 15], [16, 19], [16, 23], [5, 19]], [70, 28, 34]); poly(d, [[16, 19], [28, 14], [28, 18], [16, 23]], [54, 22, 26]);
+    finish(d);
+  });
+
   // Spawn eggs: an egg in the mob's two colours.
-  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap'];
-  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap'];
+  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap', 'cinder', 'ashen'];
+  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap', 'Cinder', 'Ashen Shambler'];
   const EGG_COLORS = [[PIG, [200, 110, 110]], [COW, [232, 226, 216]], [[236, 234, 228], [200, 170, 150]], [[244, 244, 240], [210, 40, 40]],
     [RABBIT, [236, 230, 220]], [WOLF, [120, 110, 100]], [SETTLER, [150, 112, 70]], [STONEC, [255, 170, 40]],
-    [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]]];
+    [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]], [[92, 30, 18], [255, 160, 40]], [[70, 62, 60], [244, 204, 70]]];
   CC.EGG_TYPES.forEach((type, i) => tile('egg_' + type, (d, r) => {
     const [a, b] = EGG_COLORS[i];
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
