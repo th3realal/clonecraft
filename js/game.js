@@ -21,6 +21,7 @@
   const keys = {};
   let mouseL = false, mouseR = false, attackQueued = false, clickCooldown = 0;
   let target = null, targetMob = null, breakProgress = 0, breakKey = '', digTimer = 0;
+  let maps = [], riding = null, heldTimer = 0, withered = 0, witherT = 0, ambientT = 0;          // explored maps; the boat you're sitting in
   let waterQ = [], waterBudget = 0, waterTimer = 0;
   let sprintTap = 0, sprintHeld = false, jumpTap = 0;
   let saveTimer = 0, regenTimer = 0, airTimer = 0, furnaceTimer = 0, fov = 70;
@@ -339,6 +340,11 @@
     { id: 'nether', name: 'Into the Fire', text: 'Enter the Nether', icon: B.NETHERRACK },
     { id: 'fortress', name: 'Fortress of Flame', text: 'Walk into a nether fortress', icon: B.NETHER_BRICKS },
     { id: 'rod', name: 'Cinder Hunter', text: 'Collect a Cinder Rod', icon: I.CINDER_ROD, get: [I.CINDER_ROD] },
+    { id: 'fish', name: 'Gone Fishing', text: 'Catch a fish', icon: I.RAW_FISH },
+    { id: 'treasure', name: 'Treasure Hunter', text: 'Open a chest in a dungeon, temple or mineshaft', icon: B.CHEST },
+    { id: 'sail', name: 'Set Sail', text: 'Ride a boat', icon: I.BOAT },
+    { id: 'return', name: 'Return to Sender', text: 'Bring down a Weeper with its own fireball', icon: I.WEEPER_TEAR },
+    { id: 'skull', name: 'Spooky Souvenir', text: 'Collect an Ashbone Skull', icon: I.ASHBONE_SKULL, get: [I.ASHBONE_SKULL] },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
   ];
   const freshStats = () => ({ walked: 0, placed: 0, crafted: 0, kills: 0, biomes: [], meats: [], night: false, diedTonight: false });
@@ -454,6 +460,7 @@
   }
 
   // Tools wear out as they're used.
+  const wearOut = n => wearTool(n);
   function wearTool(n) {
     const s = held(), t = s && CC.toolOf(s.id);
     if (!t || mode !== 'survival') return;
@@ -471,6 +478,7 @@
     return h;
   }
   function drawHUD() {
+    $('hud').classList.toggle('withered', withered > 0 && mode === 'survival');
     hudDirty = false;
     if (player && state !== 'dead') checkAchievements(true);   // picked up or crafted something new?
     const bar = $('hotbar');
@@ -515,7 +523,7 @@
   // ------------------------------------------------------------- health ---
   const CAUSES = {
     fall: 'You fell from a high place', starve: 'You starved to death', drown: 'You drowned',
-    void: 'You fell out of the world', lava: 'You tried to swim in lava', fire: 'You burned to death', explosion: 'You blew up',
+    void: 'You fell out of the world', lava: 'You tried to swim in lava', fire: 'You burned to death', explosion: 'You blew up', wither: 'You withered away',
   };
   // All damage to the player goes through here. Shields stop hits from the front;
   // armour reduces hits from mobs, arrows, explosions and lava (not falls, hunger or drowning).
@@ -554,6 +562,7 @@
   }
   function heal(n) { player.health = Math.min(20, player.health + n); hudDirty = true; }
   function die(msg) {
+    riding = null; withered = 0;
     ui.close();
     for (let i = 0; i < 36; i++) {                   // everything you carry spills out
       if (inv.slots[i]) ents.addDrop(inv.slots[i], player.x, player.y + 1, player.z);
@@ -606,6 +615,11 @@
     if (p.inLava) { burning = 8; if ((lavaT += dt) >= 0.5) { lavaT = 0; hurtPlayer(4, 'lava'); } } else lavaT = 0.5;
     if (p.inFire) { burning = Math.max(burning, 8); if ((fireHurtT += dt) >= 0.5) { fireHurtT = 0; hurtPlayer(1, 'fire'); } } else fireHurtT = 0.5;
     if (p.inWater) burning = 0;
+    if (withered > 0 && state !== 'dead') {
+      withered -= dt;
+      if ((witherT += dt) >= 2) { witherT = 0; hurtPlayer(1, 'wither'); }
+      if (withered <= 0) hudDirty = true;
+    }
     if (burning > 0 && state !== 'dead') { burning -= dt; if ((fireT += dt) >= 1) { fireT = 0; hurtPlayer(1, 'fire'); } }
     if (state === 'dead') return;
 
@@ -656,6 +670,7 @@
       tiles: [...dims.overworld.tiles], entities: dims.overworld.ents.save(),
       netherTiles: [...dims.nether.tiles], netherEntities: dims.nether.ents.save(),
       villages: [...villagesDone], done, stats,
+      maps: maps.map(m => ({ x: m.x, z: m.z, dim: m.dim, ids: toB64(m.ids), hs: toB64(m.hs) })),
     });
     for (const [d, prefix] of [['overworld', CHUNK_PREFIX], ['nether', NETHER_PREFIX]]) {
       const w = dims[d].world;
@@ -670,6 +685,8 @@
   }
 
   const nextTick = () => new Promise(r => setTimeout(r, 0));
+  const toB64 = a => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
+  const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
   async function startWorld(saved, seedInput, chosenMode) {
     setState('loading');
@@ -709,6 +726,8 @@
     drawing = 0; shake = 0; tradingWith = null; lastFoe = null;
     done = (saved && saved.done) || {};
     stats = Object.assign(freshStats(), saved && saved.stats);
+    maps = ((saved && saved.maps) || []).map(m => ({ x: m.x, z: m.z, dim: m.dim, ids: fromB64(m.ids), hs: fromB64(m.hs), cursor: 0 }));
+    riding = null;
 
     if (saved) {
       Object.assign(player, saved.player);
@@ -776,6 +795,7 @@
 
   const SIX = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
   const isLiquid = id => id === B.WATER || id === B.LAVA;
+  const lavaReach = () => dim === 'nether' ? 40 : 12;     // lava runs further in the Nether...
 
   // Called after a block is removed: anything hanging on it pops off, sand falls, liquids pour in.
   function afterRemove(x, y, z) {
@@ -790,7 +810,7 @@
       if (isLiquid(n) && world.get(x, y, z) === B.AIR) {
         world.set(x, y, z, n);
         waterQ.push([x, y, z]);
-        waterBudget = n === B.LAVA ? 12 : 48;
+        waterBudget = n === B.LAVA ? lavaReach() : 48;
         liquidContact(x, y, z);
       }
     }
@@ -844,7 +864,7 @@
     for (const [x, y, z] of q) {
       const liquid = world.get(x, y, z);
       if (!isLiquid(liquid)) continue;
-      if (liquid === B.LAVA && liquidTick % 4) { waterQ.push([x, y, z]); continue; }
+      if (liquid === B.LAVA && liquidTick % (dim === 'nether' ? 2 : 4)) { waterQ.push([x, y, z]); continue; }   // ...and faster
       const below = world.get(x, y - 1, z);
       if (y > 1 && (below === B.AIR || CC.SHAPE[below] === 1)) flow(x, y - 1, z, liquid);
       else if (below !== liquid) { flow(x + 1, y, z, liquid); flow(x - 1, y, z, liquid); flow(x, y, z + 1, liquid); flow(x, y, z - 1, liquid); }
@@ -857,7 +877,7 @@
     let frontier = [];
     for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const id = world.get(x + dx, y + dy, z + dz);
-      if (id === B.LOG || id === B.PALE_LOG) frontier.push([x + dx, y + dy, z + dz]);
+      if (CC.LOGS[id]) frontier.push([x + dx, y + dy, z + dz]);
     }
     for (let depth = 0; depth < 5 && frontier.length; depth++) {
       const next = [];
@@ -901,7 +921,7 @@
     CC.sound('dig');
     ents.particles(CC.TEXF[t.id * 6 + 2], t.x + 0.5, t.y + 0.5, t.z + 0.5, 10, 1.6, 2.4);
     swing = 1;
-    const key = tileKey(t.x, t.y, t.z), tile = tiles.get(key);
+    const key = tileKey(t.x, t.y, t.z), tile = tiles.get(key) || (CC.INTERACT[t.id] === 'chest' ? lootChest(key) : null);
     if (tile) {                                                    // furnace / chest contents spill out
       for (const st of tile.slots) if (st) dropAt(st, t.x, t.y, t.z);
       tiles.delete(key);
@@ -913,7 +933,7 @@
       const bi = CC.bedInfo(t.id), d = CC.DIRS[bi.facing], k = bi.head ? -1 : 1;
       if (CC.BASE[world.get(t.x + d[0] * k, t.y, t.z + d[2] * k)] === B.BED) world.set(t.x + d[0] * k, t.y, t.z + d[2] * k, B.AIR);
     }
-    if (t.id === B.LOG || t.id === B.PALE_LOG) scheduleDecay(t.x, t.y, t.z);
+    if (CC.LOGS[t.id]) scheduleDecay(t.x, t.y, t.z);
     if (mode === 'survival') {
       const drops = pair ? [[pair, 1]] : CC.blockDrops(t.id, s ? s.id : 0, Math.random);
       for (const [id, n] of drops) dropAt({ id, count: n, dmg: 0 }, t.x, t.y, t.z);
@@ -925,6 +945,20 @@
     afterRemove(t.x, t.y, t.z);
   }
 
+  // Can this plant grow here? Sugar cane needs water beside it; dead bushes like sand.
+  function plantOK(id, x, y, z) {
+    const below = world.get(x, y - 1, z);
+    if (id === B.SUGAR_CANE) {
+      if (below === B.SUGAR_CANE) return true;
+      if (below !== B.GRASS && below !== B.DIRT && below !== B.SAND && below !== B.RED_SAND) return false;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (world.get(x + dx, y - 1, z + dz) === B.WATER) return true;
+      return false;
+    }
+    if (id === B.DEAD_BUSH) return below === B.SAND || below === B.RED_SAND || below === B.DIRT || (below >= B.TERRACOTTA && below <= B.TERRACOTTA_LIGHT_GRAY);
+    if (id === B.COBWEB) return true;
+    return below === B.GRASS || below === B.DIRT;
+  }
+
   function placeBlock(t) {
     const item = held();
     if (!item || !CC.isBlock(item.id)) return;
@@ -934,19 +968,45 @@
       if (!t.nx && !t.ny && !t.nz) return;
       x += t.nx; y += t.ny; z += t.nz;
     }
+    // Slabs: one on top of the matching half makes a full block; otherwise top or bottom depends on where you click.
+    const sl = CC.SLAB[id];
+    if (sl) {
+      const hit = CC.SLAB[t.id], here = CC.SLAB[world.get(x, y, z)];
+      const onIt = hit && hit.base === sl.base && ((hit.top === 0 && t.ny === 1) || (hit.top === 1 && t.ny === -1));
+      if (onIt || (here && here.base === sl.base)) {
+        const mx = onIt ? t.x : x, my = onIt ? t.y : y, mz = onIt ? t.z : z;
+        if (player.overlapsBlock(mx, my, mz)) return;
+        world.set(mx, my, mz, sl.mat);
+        CC.sound('place'); swing = 1; stats.placed++;
+        if (mode === 'survival') { if (--item.count <= 0) inv.slots[inv.sel] = null; hudDirty = true; }
+        return;
+      }
+      id = sl.base + (t.ny === -1 || (t.ny === 0 && t.hy - t.y > 0.5) ? 1 : 0);
+    }
     if (y < 1 || y >= CC.HEIGHT || !CC.REPLACEABLE[world.get(x, y, z)]) return;
-    if (CC.SOLID[id]) {
+    if (CC.SOLID[id] && !sl) {
       if (player.overlapsBlock(x, y, z)) return;
       for (const m of ents.mobs) {
         if (!m.dead && x + 1 > m.x - m.hw && x < m.x + m.hw && y + 1 > m.y && y < m.y + m.h && z + 1 > m.z - m.hw && z < m.z + m.hw) return;
       }
     }
     const below = world.get(x, y - 1, z), side = t.ny === 0 && (t.nx || t.nz) && CC.OPAQUE[t.id];
-    if (CC.SHAPE[id] === 1 && below !== B.GRASS && below !== B.DIRT) return;
+    if (CC.SHAPE[id] === 1 && !plantOK(id, x, y, z)) return;
     let second = null;                                           // doors and beds fill a second cell
     if (id === B.TORCH) {
       if (side) id = B.WALL_TORCH + CC.dirIndex(t.nx, t.nz);     // on a wall: hang it there
       else if (!CC.SOLID[below]) return;
+    } else if (CC.STAIRS[id]) {                                  // stairs climb away from you
+      const f = player.forward();
+      id = CC.BASE[id] + CC.dirIndex(f[0], f[2]);
+    } else if (id === B.GATE) {                                  // gates run across your view
+      const f = player.forward();
+      id = B.GATE + (Math.abs(f[2]) >= Math.abs(f[0]) ? 0 : 2);
+    } else if (id === B.VINES) {
+      if (!side) return;
+      id = B.VINES + CC.dirIndex(t.nx, t.nz);
+    } else if (id === B.LILY_PAD) {
+      return;                                                    // lily pads go on water (see useItem)
     } else if (id === B.LADDER) {
       if (!side) return;
       id = B.LADDER + CC.dirIndex(t.nx, t.nz);
@@ -976,13 +1036,23 @@
     }
     if (CC.FALLS[id]) settle(x, y, z);
     if (id === B.WATER && dim === 'nether') { world.set(x, y, z, B.AIR); CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2); return; }
-    if (isLiquid(id)) { waterQ.push([x, y, z]); waterBudget = id === B.LAVA ? 12 : 48; liquidContact(x, y, z); }
+    if (isLiquid(id)) { waterQ.push([x, y, z]); waterBudget = id === B.LAVA ? lavaReach() : 48; liquidContact(x, y, z); }
+  }
+
+  // A chest in a dungeon, temple or mineshaft gets its loot the first time it's opened or broken.
+  function lootChest(key) {
+    const table = world.loot.get(key);
+    if (!table) return null;
+    world.loot.delete(key);
+    award('treasure');
+    return { type: 'chest', slots: CC.Loot.fill(table, CC.hashString(key + ':' + world.seed)) };
   }
 
   // Right-clicking a crafting table, furnace or chest opens it.
   function interact(t) {
     const kind = CC.INTERACT[t.id];
     if (kind === 'table') { openInventory('table'); return; }
+    if (kind === 'gate') { world.set(t.x, t.y, t.z, t.id ^ 1); CC.sound('place'); return; }   // swing it open or shut
     if (kind === 'door') {                                       // swing both halves open or shut
       const other = t.y + (CC.doorInfo(t.id).top ? -1 : 1), flip = id => B.DOOR + ((id - B.DOOR) ^ 2);
       world.set(t.x, t.y, t.z, flip(t.id));
@@ -1011,7 +1081,7 @@
     const key = tileKey(t.x, t.y, t.z);
     let tile = tiles.get(key);
     if (!tile) {
-      tile = kind === 'chest' ? { type: 'chest', slots: new Array(27).fill(null) } : { type: 'furnace', slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 };
+      tile = kind === 'chest' ? lootChest(key) || { type: 'chest', slots: new Array(27).fill(null) } : { type: 'furnace', slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 };
       tiles.set(key, tile);
     }
     openInventory(kind, tile);
@@ -1103,6 +1173,16 @@
       CC.sound('fizz', Math.max(0, 1 - Math.hypot(sx - player.x, sz - player.z) / 24));
     },
     ignitePlayer: s => { if (mode === 'survival') burning = Math.max(burning, s); },
+    witherPlayer: s => { if (mode === 'survival' && state !== 'dead') { if (withered <= 0) witherT = 0; withered = Math.max(withered, s); hudDirty = true; } },
+    addMob: (type, x, y, z) => ents.addMob(type, x, y, z),
+    returned: () => award('return'),
+    weeperShot: (mob, t) => {                                     // a big, slow fireball that explodes where it lands
+      const sx = mob.x - Math.sin(mob.yaw) * 2.2, sy = mob.y + 2.5, sz = mob.z - Math.cos(mob.yaw) * 2.2;
+      const dx = t.x - sx, dy = t.y + 1 - sy, dz = t.z - sz, l = Math.hypot(dx, dy, dz) || 1, v = 11;
+      const a = ents.addArrow(sx, sy, sz, dx / l * v, dy / l * v, dz / l * v, mob, false, true);
+      a.blast = 1;
+      CC.sound('moan', Math.max(0.2, 1 - l / 48));
+    },
     placeFire: (x, y, z) => placeFire(x, y, z),
     breed: (a, b) => {
       a.love = b.love = 0; a.breedCD = b.breedCD = 300;
@@ -1149,6 +1229,7 @@
   // Right-clicking a mob: trade, tame, sit, feed, breed or shear.
   function interactMob(m) {
     const s = held(), id = s ? s.id : 0;
+    if (m.def.vehicle) { if (!riding) { riding = m; player.flying = false; award('sail'); } return true; }
     const use = () => { if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null; hudDirty = true; swing = 1; };
     if (m.def.settler) {
       if (m.baby || !m.offers) return true;
@@ -1210,6 +1291,37 @@
       CC.sound('pop'); swing = 1; hudDirty = true;
       return true;
     }
+    if (s.id === B.LILY_PAD || s.id === I.BOAT) {
+      const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5, true);
+      if (!t) return false;
+      if (s.id === B.LILY_PAD) {
+        if (t.id !== B.WATER || world.get(t.x, t.y + 1, t.z) !== B.AIR) return false;
+        world.set(t.x, t.y + 1, t.z, B.LILY_PAD);
+      } else {
+        if (t.id !== B.WATER && t.ny !== 1) return false;
+        const m = ents.addMob('boat', t.hx, t.id === B.WATER ? t.y + 0.55 : t.y + 1.01, t.hz);
+        m.yaw = player.yaw;
+      }
+      if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
+      CC.sound('place'); swing = 1; hudDirty = true;
+      return true;
+    }
+    if (s.id === I.FISHING_ROD) {
+      const b = ents.bobbers.find(q => q.owner === player);
+      if (b) reel(b);
+      else { ents.addBobber(player, ex + f[0] * 0.6, ey + f[1] * 0.6, ez + f[2] * 0.6, f[0] * 9, f[1] * 9 + 2.5, f[2] * 9); CC.sound('bow', 0.5); }
+      swing = 1;
+      return true;
+    }
+    if (s.id === I.EMPTY_MAP) {
+      const n = maps.length;
+      maps.push(newMap(player.x, player.z));
+      updateMap(maps[n], 16384);
+      const full = { id: I.MAP, count: 1, dmg: n };
+      if (mode === 'survival' && s.count > 1) { s.count--; if (give(full)) throwStack(full); } else inv.slots[inv.sel] = full;
+      CC.sound('place'); swing = 1; hudDirty = true;
+      return true;
+    }
     if (item && item.pours) {
       const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5);
       if (!t) return false;
@@ -1224,13 +1336,117 @@
         return true;
       }
       world.set(x, y, z, item.pours);
-      waterQ.push([x, y, z]); waterBudget = item.pours === B.LAVA ? 12 : 48;
+      waterQ.push([x, y, z]); waterBudget = item.pours === B.LAVA ? lavaReach() : 48;
       liquidContact(x, y, z);
       if (mode === 'survival') inv.slots[inv.sel] = { id: I.BUCKET, count: 1, dmg: 0 };
       CC.sound('place'); swing = 1; hudDirty = true;
       return true;
     }
     return false;
+  }
+
+  // Reel in a fishing line. If a fish was biting, it comes flying in, with a little experience.
+  function reel(b) {
+    b.gone = true;
+    CC.sound('pop');
+    if (b.bite > 0 && b.inWater) {
+      const roll = Math.random();
+      const id = roll < 0.85 ? I.RAW_FISH : roll < 0.95 ? [I.STICK, I.STRING, I.LEATHER, I.BONE, B.LILY_PAD][Math.floor(Math.random() * 5)] : [I.BOOK, I.BOW, I.AMBER][Math.floor(Math.random() * 3)];
+      ents.addDrop({ id, count: 1, dmg: 0 }, player.x, player.y + 1, player.z, 0, 0, 0, 0);
+      ents.addXp(player.x, player.y + 0.5, player.z, 1 + Math.floor(Math.random() * 6));
+      if (id === I.RAW_FISH) award('fish');
+      wearTool(1);
+    } else if (b.onGround) wearTool(2);
+  }
+
+  // ------------------------------------------------------------------ maps ---
+  // A map covers 128 x 128 blocks around where it was made. It fills in as you explore
+  // the area while holding it: each pixel remembers the top block and its height.
+  function newMap(x, z) {
+    return { x: Math.floor(x / 128) * 128 + 64, z: Math.floor(z / 128) * 128 + 64, dim, ids: new Uint8Array(16384), hs: new Uint8Array(16384), cursor: 0 };
+  }
+  function updateMap(m, budget) {
+    if (m.dim !== dim) return;
+    for (let k = 0; k < budget; k++) {
+      const i = m.cursor = (m.cursor + 1) % 16384;
+      const wx = m.x - 64 + (i & 127), wz = m.z - 64 + (i >> 7);
+      if (budget < 16384 && (Math.abs(wx - player.x) > 64 || Math.abs(wz - player.z) > 64)) continue;
+      const c = world.chunk(wx >> 4, wz >> 4);
+      if (!c) continue;
+      const b = c.blocks, col = (wz & 15) * 16 + (wx & 15);
+      for (let y = c.maxY; y > 0; y--) {
+        const id = b[y * 256 + col];
+        if (id && id !== B.TALLGRASS && CC.SHAPE[id] !== 3) { m.ids[i] = id; m.hs[i] = y; break; }
+      }
+    }
+  }
+  const mapColors = [];
+  function drawMap(g, m) {
+    const img = g.createImageData(128, 128), d = img.data;
+    for (let i = 0; i < 16384; i++) {
+      const id = m.ids[i];
+      let c;
+      if (!id) c = [214, 198, 156];                                          // not explored yet
+      else {
+        c = mapColors[id] || (mapColors[id] = CC.tileColor(CC.TEXF[id * 6 + 2]));
+        const north = i >= 128 ? m.hs[i - 128] : m.hs[i], k = m.hs[i] > north ? 1.12 : m.hs[i] < north ? 0.8 : 1;
+        c = [c[0] * k, c[1] * k, c[2] * k];
+      }
+      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    // You are here: an arrow pointing the way you face.
+    const px = player.x - (m.x - 64), pz = player.z - (m.z - 64);
+    if (m.dim === dim && px >= 0 && px < 128 && pz >= 0 && pz < 128) {
+      g.save(); g.translate(px, pz); g.rotate(-player.yaw);
+      g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, -5); g.lineTo(3.5, 4); g.lineTo(0, 2); g.lineTo(-3.5, 4); g.closePath(); g.fill(); g.stroke();
+      g.restore();
+    }
+  }
+  // Holding a map, compass or clock shows it above the hotbar.
+  function drawHeld() {
+    const s = held(), el = $('held');
+    const kind = s && (s.id === I.MAP ? 'map' : s.id === I.COMPASS ? 'compass' : s.id === I.CLOCK ? 'clock' : '');
+    el.className = kind || 'hidden';
+    if (!kind) return;
+    const g = el.getContext('2d');
+    if (kind === 'map') {
+      const m = maps[s.dmg];
+      if (el.width !== 128) el.width = el.height = 128;
+      if (dim === 'nether') {                                     // maps can't make sense of the Nether
+        const img = g.createImageData(128, 128);
+        for (let i = 0; i < 16384; i++) { const v = 150 + Math.random() * 70; img.data[i * 4] = v; img.data[i * 4 + 1] = v * 0.85; img.data[i * 4 + 2] = v * 0.62; img.data[i * 4 + 3] = 255; }
+        g.putImageData(img, 0, 0);
+        return;
+      }
+      if (!m) { g.fillStyle = '#d6c69c'; g.fillRect(0, 0, 128, 128); return; }
+      updateMap(m, 700);
+      drawMap(g, m);
+      return;
+    }
+    if (el.width !== 64) el.width = el.height = 64;
+    g.clearRect(0, 0, 64, 64);
+    g.save(); g.translate(32, 32);
+    if (kind === 'compass') {
+      g.fillStyle = '#7d7f86'; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill();
+      g.fillStyle = '#d8d2c4'; g.beginPath(); g.arc(0, 0, 25, 0, 7); g.fill();
+      // Points home (to your spawn point); in the Nether it just spins.
+      const vx = spawn.x - player.x, vz = spawn.z - player.z, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+      const a = dim === 'nether' ? seconds * 7 : Math.atan2(vx * cy - vz * sy, -vx * sy - vz * cy);
+      g.rotate(a);
+      g.fillStyle = '#d42828'; g.beginPath(); g.moveTo(0, -22); g.lineTo(4, 0); g.lineTo(-4, 0); g.fill();
+      g.fillStyle = '#55575e'; g.beginPath(); g.moveTo(0, 22); g.lineTo(4, 0); g.lineTo(-4, 0); g.fill();
+    } else {
+      g.fillStyle = '#e2b83c'; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill();
+      const ang = dim === 'nether' ? seconds * 6 : time * Math.PI * 2, day = Math.sin(ang) > -0.1;   // spins in the Nether
+      g.fillStyle = day ? '#4e8ce2' : '#101830'; g.beginPath(); g.arc(0, 0, 25, 0, 7); g.fill();
+      g.fillStyle = '#3e7a28'; g.fillRect(-25, 4, 50, 22);
+      g.beginPath(); g.arc(0, 0, 25, 0, 7); g.globalCompositeOperation = 'destination-in'; g.fill(); g.globalCompositeOperation = 'source-over';
+      g.fillStyle = '#fae860'; g.beginPath(); g.arc(Math.cos(ang) * 16, -Math.sin(ang) * 16, 5, 0, 7); g.fill();
+      g.fillStyle = '#d6dcea'; g.beginPath(); g.arc(-Math.cos(ang) * 16, Math.sin(ang) * 16, 4, 0, 7); g.fill();
+    }
+    g.restore();
   }
 
   // Right-clicking a block with a tool or item: light TNT, use bone meal, till with a hoe, plant seeds, or use a spawn egg.
@@ -1240,8 +1456,9 @@
     const item = s.id >= 256 ? CC.ITEMS[s.id] : null, tool = item && item.tool;
     const above = world.get(t.x, t.y + 1, t.z);
     const spend = () => { if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null; hudDirty = true; swing = 1; };
-    if (tool && tool.kind === 'igniter') {
+    if ((tool && tool.kind === 'igniter') || s.id === I.FIRE_CHARGE) {
       swing = 1;
+      const charge = s.id === I.FIRE_CHARGE, wearTool = n => { if (charge) spend(); else wearOut(n); };
       if (t.id === B.TNT) {
         world.set(t.x, t.y, t.z, B.AIR);
         ents.addPrimed(t.x + 0.5, t.y, t.z + 0.5, 4);
@@ -1274,7 +1491,7 @@
       CC.sound('dig'); wearTool(1); swing = 1;
       return true;
     }
-    if (item && item.plant && t.id === B.FARMLAND && t.ny === 1 && above === B.AIR) {
+    if (item && item.plant && (t.id === B.FARMLAND || (t.id === B.SOUL_SAND && item.plant === B.NETHER_WART)) && (item.plant !== B.NETHER_WART || t.id === B.SOUL_SAND) && t.ny === 1 && above === B.AIR) {
       world.set(t.x, t.y + 1, t.z, item.plant);
       CC.sound('place'); swing = 1;
       if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
@@ -1374,6 +1591,11 @@
       const id = world.get(x, y, z), c = CC.CROP[id];
       if (!c) { world.crops.delete(key); continue; }
       if (c.kind === 'sapling') { if (Math.random() < dt / 240) growTree(x, y, z, c.tree); continue; }
+      if (c.kind === 'cane') {                                       // grows up to 3 blocks tall
+        if (world.get(x, y + 1, z) === B.AIR && world.get(x, y - 2, z) !== B.SUGAR_CANE && Math.random() < dt / 60) world.set(x, y + 1, z, B.SUGAR_CANE);
+        continue;
+      }
+      if (c.kind === 'wart') { if (!c.last && world.get(x, y - 1, z) === B.SOUL_SAND && Math.random() < dt / 90) world.set(x, y, z, c.next); continue; }
       if (c.last || world.get(x, y - 1, z) !== B.FARMLAND) continue;
       let wet = false;
       for (let dz = -4; dz <= 4 && !wet; dz++) for (let dx = -4; dx <= 4 && !wet; dx++) wet = world.get(x + dx, y - 1, z + dz) === B.WATER;
@@ -1468,6 +1690,7 @@
   // Swap which dimension is live. The one you leave keeps its blocks and mobs, but its
   // chunk meshes are freed (they're rebuilt when you come back).
   function switchDim(to) {
+    riding = null;
     for (const c of world.chunks.values()) { renderer.free(c); c.dirty = true; }
     world.urgent.length = 0;
     dim = to;
@@ -1550,11 +1773,12 @@
       if ((s.wait -= dt) > 0) continue;
       s.wait = 10 + Math.random() * 30;
       if (!settings || settings.difficulty === 'peaceful') continue;
-      const near = ents.mobs.filter(m => m.type === 'cinder' && !m.dead && Math.hypot(m.x - x, m.z - z) < 9).length;
+      const type = dim === 'nether' ? 'cinder' : ['shambler', 'shambler', 'archer', 'spider'][Math.floor(CC.hash2(x, z, y) * 4)];
+      const near = ents.mobs.filter(m => m.type === type && !m.dead && Math.hypot(m.x - x, m.z - z) < 9).length;
       for (let n = 2 + Math.floor(Math.random() * 3), k = 0; n > 0 && k < 20 && near + (4 - n) < 6; k++) {
         const sx = x + Math.floor(Math.random() * 9) - 4, sy = y + Math.floor(Math.random() * 3) - 1, sz = z + Math.floor(Math.random() * 9) - 4;
         if (CC.SOLID[world.get(sx, sy, sz)] || CC.SOLID[world.get(sx, sy + 1, sz)]) continue;
-        ents.addMob('cinder', sx + 0.5, sy + 0.1, sz + 0.5);
+        ents.addMob(type, sx + 0.5, sy + 0.1, sz + 0.5);
         ents.particles('smoke', sx + 0.5, sy + 1, sz + 0.5, 6, 0.8);
         n--;
       }
@@ -1610,7 +1834,22 @@
     const playing = state === 'playing';
 
     const K = settings.keys;
-    const damage = player.update(dt, {
+    if (riding && (riding.dead || !ents.mobs.includes(riding))) riding = null;
+    let damage = 0;
+    if (riding) {
+      riding.input = { fwd: keys[K.forward] || keys.ArrowUp, back: keys[K.back] || keys.ArrowDown, left: keys[K.left] || keys.ArrowLeft, right: keys[K.right] || keys.ArrowRight };
+      player.yaw += riding.turned || 0; riding.turned = 0;
+      player.x = riding.x; player.z = riding.z; player.y = riding.y - 0.3;
+      player.vx = riding.vx; player.vz = riding.vz; player.vy = 0;
+      player.onGround = true; player.fallPeak = player.y; player.inWater = false; player.headInWater = false;
+      if (keys[K.sneak]) {                                        // hop out beside the boat
+        const b = riding; riding = null;
+        player.y = b.y + 0.6;
+        for (const [dx, dz] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) {
+          if (!CC.bodyHits(world, b.x + dx, b.y + 0.6, b.z + dz, 0.3, 1.8)) { player.x = b.x + dx; player.z = b.z + dz; break; }
+        }
+      }
+    } else damage = player.update(dt, {
       fwd: keys[K.forward] || keys.ArrowUp, back: keys[K.back] || keys.ArrowDown,
       left: keys[K.left] || keys.ArrowLeft, right: keys[K.right] || keys.ArrowRight,
       jump: keys[K.jump], sneak: keys[K.sneak], sprint: sprintHeld || keys[K.sprint],
@@ -1657,6 +1896,18 @@
     if (state === 'inventory') ui.tick();
     if ((waterTimer += dt) > 0.15) { waterTimer = 0; if (waterQ.length) tickWater(); }
     if ((saveTimer += dt) > 15) { saveTimer = 0; save(); }
+    if ((heldTimer += dt) > 0.1) { heldTimer = 0; drawHeld(); }
+    if (dim === 'nether') {
+      if (Math.random() < dt * 6) ents.particles('ash', player.x + (Math.random() - 0.5) * 16, player.y + 2 + Math.random() * 6, player.z + (Math.random() - 0.5) * 16, 1, 0.05, 1.2);
+      if ((ambientT -= dt) <= 0) {
+        ambientT = 2;
+        if (Math.random() < 0.08) CC.sound('moan', 0.25);
+        for (let k = 0; k < 6; k++) {
+          const lx = Math.floor(player.x + (Math.random() - 0.5) * 16), ly = Math.floor(player.y + (Math.random() - 0.5) * 8), lz = Math.floor(player.z + (Math.random() - 0.5) * 16);
+          if (world.get(lx, ly, lz) === B.LAVA && world.get(lx, ly + 1, lz) === B.AIR) { CC.sound('lavapop', 0.5); ents.particles('spark', lx + 0.5, ly + 1, lz + 0.5, 2, 0.6); break; }
+        }
+      }
+    }
     lastTime = time;
     if (settings.dayCycle) time = (time + dt / DAY_SECONDS) % 1;
     if ((lastTime < 0.02 && time >= 0.02) || (lastTime < 0.25 && time >= 0.25)) restock();
@@ -1681,6 +1932,16 @@
     if (targetMob) target = null;
 
     clickCooldown -= dt;
+    if (attackQueued) {
+      for (const a of ents.arrows) {
+        if (!a.blast || a.deflected) continue;
+        const rx = a.x - ex, ry = a.y - ey, rz = a.z - ez, along = rx * f[0] + ry * f[1] + rz * f[2];
+        if (along < 0 || along > 4.5 || Math.hypot(rx - f[0] * along, ry - f[1] * along, rz - f[2] * along) > 1.2) continue;
+        const v = Math.hypot(a.vx, a.vy, a.vz) * 1.3;
+        a.vx = f[0] * v; a.vy = f[1] * v; a.vz = f[2] * v; a.shooter = player; a.deflected = true;
+        CC.sound('hit'); swing = 1;
+      }
+    }
     if (attackQueued) {                            // every swing, hit or miss, restarts the recharge
       attackQueued = false;
       const c = Math.min(1, charge * attackSpeed());
@@ -1833,7 +2094,8 @@
     if (state === 'playing' || state === 'inventory') step(dt);
     if (!player) return;
     const t1 = performance.now();
-    world.update(player.x, player.z, settings.dist, CC.mesher, renderer, 7);
+    // Loading terrain gets less time per frame when the game is already struggling, so it never adds a stutter.
+    world.update(player.x, player.z, settings.dist, CC.mesher, renderer, dt > 0.024 ? 3 : dt > 0.019 ? 5 : 7);
     const t2 = performance.now();
     if (hudDirty) drawHUD();
     if (state !== 'playing' && state !== 'inventory' && ++menuFrame % 3) return;   // paused: redraw less often
@@ -2038,6 +2300,7 @@
   CC.debug = {
     get dim() { return dim; }, get dims() { return dims; }, get portals() { return portals; }, travel, lightPortal, placeFire,
     tick, openOptions, openAchievements, award, give, ui, setTime(t) { time = t; }, applySettings, get renderer() { return renderer; },
+    get riding() { return riding; }, get maps() { return maps; }, get withered() { return withered; },
     get done() { return done; }, get stats() { return stats; }, get state() { return state; }, get world() { return world; },
     get player() { return player; }, get ents() { return ents; }, get tiles() { return tiles; }, get target() { return target; },
     get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, get spawn() { return spawn; }, get decay() { return decayQ.length; },

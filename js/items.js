@@ -89,6 +89,26 @@
   item(361, 'CINDER_ESSENCE', 'Cinder Essence', 'cinder_essence');
   item(362, 'QUARTZ', 'Nether Quartz', 'quartz');
   item(363, 'NETHER_BRICK', 'Nether Brick', 'nether_brick_item');
+  // Dyes 364-379 (in CC.DYES order), then paper, books, navigation, fishing and boats.
+  CC.DYES.forEach((c, i) => item(364 + i, 'DYE_' + c.toUpperCase(), CC.DYE_NAMES[i] + ' Dye', 'dye_' + c, { dye: c }));
+  item(380, 'PAPER', 'Paper', 'paper');
+  item(381, 'BOOK', 'Book', 'book');
+  item(382, 'COMPASS', 'Compass', 'compass');
+  item(383, 'CLOCK', 'Clock', 'clock');
+  item(384, 'EMPTY_MAP', 'Empty Map', 'map_empty');
+  item(385, 'MAP', 'Map', 'map', { stack: 1 });                 // dmg holds which map it is
+  item(386, 'FISHING_ROD', 'Fishing Rod', 'fishing_rod', { stack: 1, tool: { kind: 'rod', tier: -1, speed: 1, dur: 64, damage: 1 } });
+  item(387, 'RAW_FISH', 'Raw Fish', 'raw_fish', { food: [2, 0.4] });
+  item(388, 'COOKED_FISH', 'Cooked Fish', 'cooked_fish', { food: [5, 6] });
+  item(389, 'BOAT', 'Boat', 'boat', { stack: 1 });
+  item(390, 'COCOA', 'Cocoa Beans', 'cocoa');
+  item(391, 'GLOWSTONE_DUST', 'Glowstone Dust', 'glowstone_dust');
+  item(392, 'NETHER_WART', 'Nether Wart', 'nether_wart_item', { plant: B.NETHER_WART });
+  item(393, 'ASHBONE_SKULL', 'Ashbone Skull', 'ashbone_skull_item');
+  item(394, 'WEEPER_TEAR', 'Weeper Tear', 'weeper_tear');
+  item(395, 'MAGMA_CREAM', 'Magma Cream', 'magma_cream');
+  item(396, 'GOLD_NUGGET', 'Gold Nugget', 'gold_nugget');
+  item(397, 'FIRE_CHARGE', 'Fire Charge', 'fire_charge');
   item(318, 'SHIELD', 'Shield', 'shield', { stack: 1, tool: { kind: 'shield', tier: -1, speed: 1, dur: 336, damage: 1 } });
   // Armour: ids 340-355. slot 0 helmet, 1 chestplate, 2 leggings, 3 boots.
   //   points = armour icons (half each), tough = extra protection from big hits
@@ -121,7 +141,7 @@
   // How many uses an item has before it breaks (tools and armour), or 0.
   CC.durOf = id => { const it = id >= 256 && CC.ITEMS[id]; return it ? (it.tool ? it.tool.dur : it.armor ? it.armor.dur : 0) : 0; };
   // Drawn as a flat sprite (in the hand, on the ground, in slots) instead of a little cube?
-  CC.isFlat = id => id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3 || CC.SHAPE[id] === 4;
+  CC.isFlat = id => id >= 256 || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3 || (CC.SHAPE[id] >= 4 && !CC.MODEL[id]);
   CC.flatTile = id => id >= 256 ? CC.ITEMS[id].tile : CC.ICON[id] ? CC.TILE[CC.ICON[id]] : CC.TEX_SIDE[id];
   // Experience needed to go from `level` to the next one.
   CC.xpForLevel = level => level < 16 ? 2 * level + 7 : level < 31 ? 5 * level - 38 : 9 * level - 158;
@@ -151,11 +171,18 @@
     const crop = CC.CROP[id];
     if (crop && crop.kind === 'wheat') return crop.last ? [[CC.I.WHEAT, 1], [CC.I.SEEDS, Math.floor(rnd() * 4)]].filter(d => d[1]) : [[CC.I.SEEDS, 1]];
     if (crop && crop.kind === 'carrot') return [[CC.I.CARROT, crop.last ? 1 + Math.floor(rnd() * 4) : 1]];
+    if (crop && crop.kind === 'wart') return [[CC.I.NETHER_WART, crop.last ? 2 + Math.floor(rnd() * 3) : 1]];
     if (id === B.TALLGRASS) return rnd() < 0.125 ? [[CC.I.SEEDS, 1]] : [];
+    if (id === B.GLOWSTONE) return [[CC.I.GLOWSTONE_DUST, 2 + Math.floor(rnd() * 3)]];
+    if (id === B.BOOKSHELF) return [[CC.I.BOOK, 3]];
+    if (id === B.DEAD_BUSH) return rnd() < 0.5 ? [[CC.I.STICK, 1 + Math.floor(rnd() * 2)]] : [];
+    if (id === B.COBWEB) { const t = CC.toolOf(held); return t && (t.kind === 'sword' || t.kind === 'shears') ? [[CC.I.STRING, 1]] : []; }
+    if (CC.SLAB[id] || CC.STAIRS[id]) return [[CC.BASE[id], 1]];
     if (id === B.GRAVEL && rnd() < 0.1) return [[CC.I.FLINT, 1]];
     if (CC.LEAF[id]) {
       const out = [];
-      if (rnd() < 0.05) out.push([id === B.LEAVES ? B.SAPLING : id === B.PALE_LEAVES ? B.PALE_SAPLING : B.PINE_SAPLING, 1]);
+      if (rnd() < 0.05) out.push([CC.SAPLING_OF[id], 1]);
+      if (id === B.TEAK_LEAVES && rnd() < 0.04) out.push([CC.I.COCOA, 1]);
       if (rnd() < 0.02) out.push([CC.I.STICK, 1 + (rnd() < 0.5 ? 1 : 0)]);
       if (id === B.LEAVES && rnd() < 0.005) out.push([CC.I.APPLE, 1]);
       return out;
@@ -168,9 +195,11 @@
   for (let id = 280; id < 313; id++) if (CC.ITEMS[id] && CC.ITEMS[id].fuel) CC.FUEL[id] = CC.ITEMS[id].fuel;
   CC.FUEL[360] = 120;   // a cinder rod burns for 12 items
   CC.FUEL[274] = 15; CC.FUEL[315] = 1000; CC.FUEL[73] = CC.FUEL[74] = CC.FUEL[75] = 5;
+  for (const id of [B.TEAK_LOG, B.SUN_LOG, B.FENCE, B.GATE, B.BOOKSHELF, B.OAK_STAIRS]) CC.FUEL[id] = 15;
+  CC.FUEL[B.OAK_SLAB] = 7; CC.FUEL[B.TEAK_SAPLING] = CC.FUEL[B.SUN_SAPLING] = 5; CC.FUEL[386] = 15; CC.FUEL[389] = 60;
   CC.SMELT = {
     [B.IRON_ORE]: 258, [B.GOLD_ORE]: 259, [B.SAND]: B.GLASS, [B.COBBLE]: B.STONE, [B.CLAY]: B.BRICK,
-    [B.LOG]: 257, [B.PALE_LOG]: 257, [B.CACTUS]: B.CLOTH_GREEN,
+    [B.LOG]: 257, [B.PALE_LOG]: 257, [B.TEAK_LOG]: 257, [B.SUN_LOG]: 257, [B.CACTUS]: 377, [B.RED_SAND]: B.GLASS, 387: 388,
     262: 263, 264: 265, 266: 267, 268: 269, 304: 305, [B.NETHERRACK]: 363,
   };
   CC.SMELT_TIME = 10;    // seconds per item
@@ -179,8 +208,13 @@
   // Shaped recipes use a pattern (rows of letters, '.' = empty) and a key that
   // says which item ids each letter accepts. Patterns may sit anywhere in the
   // grid and can be mirrored. Shapeless recipes list ingredients in any order.
-  const LOGS = [B.LOG, B.PALE_LOG];
+  const LOGS = [B.LOG, B.PALE_LOG, B.TEAK_LOG, B.SUN_LOG];
   const S = [CC.I.STICK];
+  // The 16 cloth colours, by dye name.
+  CC.CLOTH_OF = { white: B.CLOTH_WHITE, red: B.CLOTH_RED, orange: B.CLOTH_ORANGE, yellow: B.CLOTH_YELLOW, green: B.CLOTH_GREEN, blue: B.CLOTH_BLUE, purple: B.CLOTH_PURPLE,
+    black: B.CLOTH_BLACK, light_gray: B.CLOTH_LIGHT_GRAY, gray: B.CLOTH_GRAY, cyan: B.CLOTH_CYAN, light_blue: B.CLOTH_LIGHT_BLUE, magenta: B.CLOTH_MAGENTA,
+    pink: B.CLOTH_PINK, lime: B.CLOTH_LIME, brown: B.CLOTH_BROWN };
+  CC.CLOTHS = Object.values(CC.CLOTH_OF);
   CC.RECIPES = [
     { shapeless: [LOGS], out: [B.PLANKS, 4] },
     { pattern: ['P', 'P'], key: { P: [B.PLANKS] }, out: [CC.I.STICK, 4] },
@@ -191,14 +225,8 @@
     { pattern: ['SS', 'SS'], key: { S: [B.STONE] }, out: [B.STONEBRICK, 4] },
     { pattern: ['SS', 'SS'], key: { S: [B.SAND] }, out: [B.SANDSTONE, 1] },
     { pattern: ['SS', 'SS'], key: { S: [CC.I.STRING] }, out: [B.CLOTH_WHITE, 1] },
-    { shapeless: [[B.COBBLE], [B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES]], out: [B.MOSSY, 1] },
+    { shapeless: [[B.COBBLE], [B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.TEAK_LEAVES, B.SUN_LEAVES, B.VINES]], out: [B.MOSSY, 1] },
     { pattern: ['.G.', 'GTG', '.G.'], key: { G: [B.GLASS], T: [B.TORCH] }, out: [B.LAMP, 1] },
-    { shapeless: [[B.CLOTH_WHITE], [B.FLOWER_RED]], out: [B.CLOTH_RED, 1] },
-    { shapeless: [[B.CLOTH_WHITE], [B.FLOWER_YELLOW]], out: [B.CLOTH_YELLOW, 1] },
-    { shapeless: [[B.CLOTH_RED], [B.CLOTH_YELLOW]], out: [B.CLOTH_ORANGE, 2] },
-    { shapeless: [[B.CLOTH_WHITE], [B.ICE]], out: [B.CLOTH_BLUE, 1] },
-    { shapeless: [[B.CLOTH_RED], [B.CLOTH_BLUE]], out: [B.CLOTH_PURPLE, 2] },
-    { shapeless: [[B.CLOTH_WHITE], [CC.I.COAL]], out: [B.CLOTH_BLACK, 1] },
     { pattern: ['WWW'], key: { W: [CC.I.WHEAT] }, out: [CC.I.BREAD, 1] },
     { pattern: ['WWW', 'WWW', 'WWW'], key: { W: [CC.I.WHEAT] }, out: [B.HAY, 1] },
     { shapeless: [[B.HAY]], out: [CC.I.WHEAT, 9] },
@@ -211,13 +239,62 @@
     { shapeless: [[CC.I.IRON], [CC.I.FLINT]], out: [CC.I.FLINT_STEEL, 1] },
     { pattern: ['PIP', 'PPP', '.P.'], key: { P: [B.PLANKS], I: [CC.I.IRON] }, out: [CC.I.SHIELD, 1] },
     { pattern: ['PP', 'PP', 'PP'], key: { P: [B.PLANKS] }, out: [B.DOOR, 3] },
-    { pattern: ['WWW', 'PPP'], key: { W: [31, 32, 33, 34, 35, 36, 37, 38], P: [B.PLANKS] }, out: [B.BED, 1] },
+    { pattern: ['WWW', 'PPP'], key: { W: CC.CLOTHS, P: [B.PLANKS] }, out: [B.BED, 1] },
     { pattern: ['S.S', 'SSS', 'S.S'], key: { S }, out: [B.LADDER, 3] },
     { shapeless: [[360]], out: [361, 2] },
     { pattern: ['BB', 'BB'], key: { B: [363] }, out: [B.NETHER_BRICKS, 1] },
     { pattern: ['QQ', 'QQ'], key: { Q: [362] }, out: [B.QUARTZ_BLOCK, 1] },
     { pattern: ['GSG', 'SGS', 'GSG'], key: { G: [CC.I.BLAST_POWDER], S: [B.SAND] }, out: [B.TNT, 1] },
   ];
+  // Building shapes: stairs, slabs, fences, gates, walls, panes and bars.
+  [[B.PLANKS, B.OAK_STAIRS, B.OAK_SLAB], [B.COBBLE, B.COBBLE_STAIRS, B.COBBLE_SLAB], [B.STONE, 0, B.STONE_SLAB], [B.STONEBRICK, B.STONEBRICK_STAIRS, B.STONEBRICK_SLAB],
+    [B.BRICK, B.BRICK_STAIRS, B.BRICK_SLAB], [B.SANDSTONE, B.SANDSTONE_STAIRS, B.SANDSTONE_SLAB], [B.NETHER_BRICKS, B.NETHER_BRICK_STAIRS, B.NETHER_BRICK_SLAB]].forEach(([m, st, sl]) => {
+    if (st) CC.RECIPES.push({ pattern: ['M..', 'MM.', 'MMM'], key: { M: [m] }, out: [st, 4] });
+    CC.RECIPES.push({ pattern: ['MMM'], key: { M: [m] }, out: [sl, 6] });
+  });
+  CC.RECIPES.push(
+    { pattern: ['PSP', 'PSP'], key: { P: [B.PLANKS], S }, out: [B.FENCE, 3] },
+    { pattern: ['SPS', 'SPS'], key: { P: [B.PLANKS], S }, out: [B.GATE, 1] },
+    { pattern: ['BNB', 'BNB'], key: { B: [B.NETHER_BRICKS], N: [CC.I.NETHER_BRICK] }, out: [B.NETHER_FENCE, 6] },
+    { pattern: ['CCC', 'CCC'], key: { C: [B.COBBLE] }, out: [B.COBBLE_WALL, 6] },
+    { pattern: ['GGG', 'GGG'], key: { G: [B.GLASS] }, out: [B.GLASS_PANE, 16] },
+    { pattern: ['III', 'III'], key: { I: [CC.I.IRON] }, out: [B.IRON_BARS, 16] },
+    { pattern: ['CCC'], key: { C: [B.SUGAR_CANE] }, out: [CC.I.PAPER, 3] },
+    { shapeless: [[CC.I.PAPER], [CC.I.PAPER], [CC.I.PAPER], [CC.I.LEATHER]], out: [CC.I.BOOK, 1] },
+    { pattern: ['PPP', 'BBB', 'PPP'], key: { P: [B.PLANKS], B: [CC.I.BOOK] }, out: [B.BOOKSHELF, 1] },
+    { pattern: ['.I.', 'IPI', '.I.'], key: { I: [CC.I.IRON], P: [CC.I.BLAST_POWDER] }, out: [CC.I.COMPASS, 1] },
+    { pattern: ['.G.', 'GPG', '.G.'], key: { G: [CC.I.GOLD], P: [CC.I.BLAST_POWDER] }, out: [CC.I.CLOCK, 1] },
+    { pattern: ['PPP', 'PCP', 'PPP'], key: { P: [CC.I.PAPER], C: [CC.I.COMPASS] }, out: [CC.I.EMPTY_MAP, 1] },
+    { pattern: ['..S', '.SX', 'S.X'], key: { S, X: [CC.I.STRING] }, out: [CC.I.FISHING_ROD, 1] },
+    { pattern: ['P.P', 'PPP'], key: { P: [B.PLANKS] }, out: [CC.I.BOAT, 1] },
+    { pattern: ['GG', 'GG'], key: { G: [CC.I.GLOWSTONE_DUST] }, out: [B.GLOWSTONE, 1] },
+    { pattern: ['SS', 'SS'], key: { S: [B.RED_SAND] }, out: [B.SANDSTONE, 1] },
+  );
+  // Dyes: from flowers and other things, and by mixing two colours.
+  const D = c => 364 + CC.DYES.indexOf(c);
+  CC.RECIPES.push(
+    { shapeless: [[B.FLOWER_RED]], out: [D('red'), 1] }, { shapeless: [[B.FLOWER_YELLOW]], out: [D('yellow'), 1] },
+    { shapeless: [[B.FLOWER_BLUE]], out: [D('blue'), 1] }, { shapeless: [[B.FLOWER_WHITE]], out: [D('light_gray'), 1] },
+    { shapeless: [[B.FLOWER_PINK]], out: [D('pink'), 1] }, { shapeless: [[CC.I.BONE_MEAL]], out: [D('white'), 1] },
+    { shapeless: [[CC.I.COAL]], out: [D('black'), 1] }, { shapeless: [[CC.I.COCOA]], out: [D('brown'), 1] },
+    { shapeless: [[D('red')], [D('yellow')]], out: [D('orange'), 2] }, { shapeless: [[D('green')], [D('white')]], out: [D('lime'), 2] },
+    { shapeless: [[D('red')], [D('white')]], out: [D('pink'), 2] }, { shapeless: [[D('black')], [D('white')]], out: [D('gray'), 2] },
+    { shapeless: [[D('gray')], [D('white')]], out: [D('light_gray'), 2] }, { shapeless: [[D('blue')], [D('green')]], out: [D('cyan'), 2] },
+    { shapeless: [[D('blue')], [D('white')]], out: [D('light_blue'), 2] }, { shapeless: [[D('red')], [D('blue')]], out: [D('purple'), 2] },
+    { shapeless: [[D('purple')], [D('pink')]], out: [D('magenta'), 2] },
+  );
+  // Any cloth plus a dye makes cloth of that colour; terracotta takes some of the earthy colours.
+  CC.DYES.forEach((c, i) => CC.RECIPES.push({ shapeless: [[364 + i], CC.CLOTHS], out: [CC.CLOTH_OF[c], 1] }));
+  for (const [c, t] of [['orange', B.TERRACOTTA_ORANGE], ['yellow', B.TERRACOTTA_YELLOW], ['red', B.TERRACOTTA_RED], ['brown', B.TERRACOTTA_BROWN], ['white', B.TERRACOTTA_WHITE], ['light_gray', B.TERRACOTTA_LIGHT_GRAY]]) {
+    CC.RECIPES.push({ pattern: ['TTT', 'TDT', 'TTT'], key: { T: [B.TERRACOTTA], D: [D(c)] }, out: [t, 8] });
+  }
+  CC.SMELT[B.CLAY] = B.TERRACOTTA;
+  CC.RECIPES.push(
+    { pattern: ['NNN', 'NNN', 'NNN'], key: { N: [CC.I.GOLD_NUGGET] }, out: [CC.I.GOLD, 1] },
+    { shapeless: [[CC.I.GOLD]], out: [CC.I.GOLD_NUGGET, 9] },
+    { shapeless: [[CC.I.BLAST_POWDER], [CC.I.CINDER_ESSENCE], [CC.I.COAL]], out: [CC.I.FIRE_CHARGE, 3] },
+  );
+
   CC.ARMOR_MATERIALS.forEach((mat, mi) => {
     const key = { M: [ARMOR[mat].item] }, id = 340 + mi * 4;
     CC.RECIPES.push(
@@ -272,14 +349,20 @@
 
   // Order of the creative inventory tabs.
   CC.CREATIVE_TABS = {
-    Building: [B.STONE, B.COBBLE, B.MOSSY, B.STONEBRICK, B.BRICK, B.PLANKS, B.LOG, B.PALE_LOG, B.SANDSTONE, B.GLASS, B.LAMP, B.TORCH,
-      B.CLOTH_WHITE, B.CLOTH_RED, B.CLOTH_ORANGE, B.CLOTH_YELLOW, B.CLOTH_GREEN, B.CLOTH_BLUE, B.CLOTH_PURPLE, B.CLOTH_BLACK,
+    Building: [B.STONE, B.COBBLE, B.MOSSY, B.STONEBRICK, B.BRICK, B.PLANKS, B.LOG, B.PALE_LOG, B.TEAK_LOG, B.SUN_LOG, B.SANDSTONE, B.GLASS, B.GLASS_PANE, B.IRON_BARS,
+      B.OAK_STAIRS, B.COBBLE_STAIRS, B.STONEBRICK_STAIRS, B.BRICK_STAIRS, B.SANDSTONE_STAIRS, B.NETHER_BRICK_STAIRS,
+      B.OAK_SLAB, B.COBBLE_SLAB, B.STONE_SLAB, B.STONEBRICK_SLAB, B.BRICK_SLAB, B.SANDSTONE_SLAB, B.NETHER_BRICK_SLAB,
+      B.FENCE, B.GATE, B.NETHER_FENCE, B.COBBLE_WALL, B.LAMP, B.TORCH, B.BOOKSHELF, ...CC.CLOTHS,
+      B.TERRACOTTA, B.TERRACOTTA_WHITE, B.TERRACOTTA_LIGHT_GRAY, B.TERRACOTTA_YELLOW, B.TERRACOTTA_ORANGE, B.TERRACOTTA_RED, B.TERRACOTTA_BROWN,
       B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
-    Nature: [B.GRASS, B.DIRT, B.SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.CACTUS,
-      B.FLOWER_RED, B.FLOWER_YELLOW, B.TALLGRASS, B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER, B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
-    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 318, 313, 314, 315],
+    Nature: [B.GRASS, B.DIRT, B.SAND, B.RED_SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.TEAK_LEAVES, B.SUN_LEAVES, B.CACTUS,
+      B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_BLUE, B.FLOWER_WHITE, B.FLOWER_PINK, B.TALLGRASS, B.DEAD_BUSH, B.SUGAR_CANE, B.VINES, B.LILY_PAD, B.COBWEB,
+      B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.TEAK_SAPLING, B.SUN_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER,
+      B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
+    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 397, 318, 313, 314, 315, 386, 382, 383, 384, 389],
     Armour: Array.from({ length: 16 }, (_, i) => 340 + i),
-    Items: [360, 361, 362, 363, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 270],
+    Items: [360, 361, 362, 363, 391, 392, 393, 394, 395, 396, 397, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 380, 381, 390, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 387, 388, 270,
+      ...Array.from({ length: 16 }, (_, i) => 364 + i)],
     Mobs: Object.values(CC.EGGS),
   };
 })();

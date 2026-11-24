@@ -3,8 +3,16 @@
 // chunks. Terrain comes entirely from the seed, so only the player's edits are saved.
 (function () {
   const B = CC.B, SEA = CC.SEA, H = CC.HEIGHT;
-  const BIOME = { PLAINS: 0, FOREST: 1, DESERT: 2, SNOW: 3 };
-  CC.BIOME_NAMES = ['Plains', 'Forest', 'Desert', 'Tundra'];
+  const BIOME = { PLAINS: 0, FOREST: 1, DESERT: 2, SNOW: 3, JUNGLE: 5, SWAMP: 6, SAVANNA: 7, BADLANDS: 8 };   // 4 is the Nether
+  CC.BIOME = BIOME;
+  CC.BIOME_NAMES = ['Plains', 'Forest', 'Desert', 'Tundra', 'Nether', 'Jungle', 'Swamp', 'Savanna', 'Badlands'];
+  // Badlands cliffs show stripes of coloured terracotta, the same at every height in the world.
+  const BANDS = [];
+  {
+    const r = CC.rng(4242), pick = [B.TERRACOTTA, B.TERRACOTTA, B.TERRACOTTA_ORANGE, B.TERRACOTTA, B.TERRACOTTA_YELLOW, B.TERRACOTTA_BROWN, B.TERRACOTTA_WHITE,
+      B.TERRACOTTA, B.TERRACOTTA_RED, B.TERRACOTTA_LIGHT_GRAY, B.TERRACOTTA_ORANGE, B.TERRACOTTA];
+    for (let y = 0; y < H; y++) BANDS.push(pick[(r() * pick.length) | 0]);
+  }
 
   CC.chunkKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 
@@ -22,7 +30,43 @@
   // places a block; soft = only into air. r2 (0..1) varies the height and shape.
   // Used by world generation and by saplings growing.
   CC.buildTree = function (put, x, h, z, kind, r2) {
-    if (kind === 'cactus') {
+    // Vines hang down the side of a block, facing away from it (k: 0 -z, 1 +z, 2 +x, 3 -x).
+    const vine = (vx, vy, vz, k, len) => { for (let n = 0; n < len; n++) put(vx, vy - n, vz, B.VINES + k, true); };
+    if (kind === 'teak') {
+      const th = 9 + ((r2 * 7) | 0), top = h + th;
+      for (let dy = -2; dy <= 1; dy++) {
+        const rad = dy === 1 ? 1.6 : dy === 0 ? 3.2 : dy === -1 ? 3.6 : 2.4;
+        for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if (dx * dx + dz * dz <= rad * rad) put(x + dx, top + dy, z + dz, B.TEAK_LEAVES, true);
+      }
+      for (let k = 1; k <= th; k++) put(x, h + k, z, B.TEAK_LOG);
+      // Vines down the trunk and from the edge of the canopy.
+      CC.DIRS.forEach(([dx, , dz], k) => {
+        if ((r2 * 10 + k) % 3 < 2) vine(x + dx, top - 3, z + dz, k, 2 + ((r2 * 5 + k) | 0) % 4);
+        vine(x + dx * 4, top - 2, z + dz * 4, k, 1 + ((r2 * 7 + k * 3) | 0) % 4);
+      });
+    } else if (kind === 'bush') {
+      put(x, h + 1, z, B.TEAK_LOG);
+      for (let dy = 0; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dz * dz + dy * dy * 1.5 <= 4.2) put(x + dx, h + 1 + dy, z + dz, B.TEAK_LEAVES, true);
+      }
+    } else if (kind === 'swamp') {
+      const th = 4 + ((r2 * 3) | 0), cy = h + th;
+      for (let dy = -1; dy <= 1; dy++) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        if (dx * dx + dz * dz <= (dy === 1 ? 3 : 10.5)) put(x + dx, cy + dy, z + dz, B.LEAVES, true);
+      }
+      for (let k = 1; k <= th; k++) put(x, h + k, z, B.LOG);
+      CC.DIRS.forEach(([dx, , dz], k) => vine(x + dx * 4, cy, z + dz * 4, k, 2 + ((r2 * 9 + k * 5) | 0) % 4));
+    } else if (kind === 'sun') {
+      // A short trunk that leans one way, under a wide, flat crown.
+      const lean = CC.DIRS[(r2 * 4) | 0], low = 2 + ((r2 * 2) | 0);
+      let tx = x, tz = z, ty = h;
+      for (let k = 1; k <= low; k++) put(tx, ++ty, tz, B.SUN_LOG);
+      for (let k = 0; k < 3; k++) { tx += lean[0]; tz += lean[2]; put(tx, ++ty, tz, B.SUN_LOG); }
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        if (Math.abs(dx) + Math.abs(dz) <= 5) put(tx + dx, ty + 1, tz + dz, B.SUN_LEAVES, true);
+        if (Math.abs(dx) + Math.abs(dz) <= 2) put(tx + dx, ty + 2, tz + dz, B.SUN_LEAVES, true);
+      }
+    } else if (kind === 'cactus') {
       for (let k = 1; k <= 1 + ((r2 * 3) | 0); k++) put(x, h + k, z, B.CACTUS);
     } else if (kind === 'pine') {
       const th = 7 + ((r2 * 3) | 0), tip = h + th + 1;
@@ -59,6 +103,7 @@
       this.nWet = CC.makeNoise(seed + 53);
       this.nCaveA = CC.makeNoise(seed + 67);
       this.nCaveB = CC.makeNoise(seed + 79);
+      this.nMesa = CC.makeNoise(seed + 91);   // badland mesas
       this.biome = 0;                          // biome of the last column() call
       this.hs = new Int16Array(400);
       this.bs = new Uint8Array(400);
@@ -74,7 +119,18 @@
       h += mm * mm * (50 + d * 16);
       const t = this.nTemp.fbm2(wx / 520, wz / 520, 2);
       const w = this.nWet.fbm2(wx / 420 + 300, wz / 420, 2);
-      this.biome = t > 0.16 && w < 0.06 ? BIOME.DESERT : t < -0.18 ? BIOME.SNOW : w > 0.04 ? BIOME.FOREST : BIOME.PLAINS;
+      if (t < -0.18) this.biome = BIOME.SNOW;
+      else if (t > 0.16) this.biome = w < -0.12 ? BIOME.BADLANDS : w < 0.06 ? BIOME.DESERT : w < 0.2 ? BIOME.SAVANNA : BIOME.JUNGLE;
+      else this.biome = w > 0.2 ? BIOME.SWAMP : w > 0.04 ? BIOME.FOREST : BIOME.PLAINS;
+      // Swamps lie flat at the waterline; badlands rise into stepped mesas. Both fade in at their edges.
+      const swamp = CC.smooth(0.17, 0.25, w) * CC.smooth(-0.22, -0.14, t) * (1 - CC.smooth(0.12, 0.2, t));
+      if (swamp > 0 && h > SEA - 8 && h < SEA + 20) h += (SEA + d * 1.6 - 0.4 - h) * swamp;
+      const bad = CC.smooth(0.12, 0.2, t) * (1 - CC.smooth(-0.16, -0.08, w));
+      if (bad > 0 && h > SEA + 1) {
+        const mesa = CC.smooth(0.02, 0.16, this.nMesa.fbm2(wx / 90, wz / 90, 2));
+        h += bad * mesa * 24;
+        h += (Math.floor(h / 6) * 6 - h) * bad * mesa;
+      }
       return Math.max(4, Math.min(H - 8, Math.round(h)));
     }
 
@@ -106,11 +162,13 @@
           let top, fill;
           if (h + jitter > 104) { top = B.SNOW; fill = B.STONE; }
           else if (h + jitter > 90) { top = fill = B.STONE; }
+          else if (biome === BIOME.SWAMP && h >= SEA - 3) { top = h < SEA ? (CC.hash2(wx, wz, seed + 17) < 0.3 ? B.CLAY : B.DIRT) : B.GRASS; fill = B.DIRT; }   // marshy, with shallow pools
           else if (h <= SEA + 1) {
             top = fill = h < SEA - 9 ? B.GRAVEL : B.SAND;
             if (h < SEA - 2 && CC.hash2(wx >> 3, wz >> 3, seed + 4) < 0.12) top = fill = B.CLAY;
           }
           else if (biome === BIOME.DESERT) { top = fill = B.SAND; }
+          else if (biome === BIOME.BADLANDS) { top = fill = B.RED_SAND; }
           else if (biome === BIOME.SNOW) { top = B.SNOW; fill = B.DIRT; }
           else { top = B.GRASS; fill = B.DIRT; }
 
@@ -120,6 +178,7 @@
             if (y === 0 || (y < 3 && CC.hash2(wx * 3 + y, wz, seed) < 0.5)) id = B.BEDROCK;
             else if (y > h) id = (y === SEA && biome === BIOME.SNOW) ? B.ICE : B.WATER;
             else if (y === h) id = top;
+            else if (biome === BIOME.BADLANDS && fill === B.RED_SAND) id = y > h - 2 ? B.RED_SAND : y > h - 26 ? BANDS[y] : B.STONE;
             else if (y > h - 4) id = fill;
             else if (y > h - 8 && fill === B.SAND) id = B.SANDSTONE;
             else id = B.STONE;
@@ -132,6 +191,7 @@
       this.ores(chunk);
       this.plants(chunk);
       CC.Villages.build(this, chunk);
+      CC.Structures.build(this, chunk);
     }
 
     ores(chunk) {
@@ -164,25 +224,46 @@
         const i = (y * 16 + z) * 16 + x;
         if (b[i] === B.AIR || (!soft && !CC.OPAQUE[b[i]])) b[i] = id;
       };
-      for (let lz = -2; lz < 18; lz++) {
-        for (let lx = -2; lx < 18; lx++) {
-          const h = this.hs[(lz + 2) * 20 + lx + 2], biome = this.bs[(lz + 2) * 20 + lx + 2];
+      // Trees up to 6 blocks away can reach into this chunk. Columns beyond the cached 2-block border
+      // are only worked out when the dice say a tree might stand there.
+      for (let lz = -6; lz < 22; lz++) {
+        for (let lx = -6; lx < 22; lx++) {
+          let h, biome;
+          if (lx >= -2 && lx < 18 && lz >= -2 && lz < 18) { h = this.hs[(lz + 2) * 20 + lx + 2]; biome = this.bs[(lz + 2) * 20 + lx + 2]; }
+          else { if (CC.hash2(ox + lx, oz + lz, seed + 5) >= 0.085) continue; h = this.column(ox + lx, oz + lz); biome = this.biome; }
+          const inChunk = lx >= 0 && lx < 16 && lz >= 0 && lz < 16;
+          if (inChunk && h < SEA && biome === BIOME.SWAMP && CC.hash2(ox + lx, oz + lz, seed + 13) < 0.05) put(lx, SEA + 1, lz, B.LILY_PAD, true);
+          // Sugar cane on the shore, beside water.
+          if (inChunk && (h === SEA || h === SEA + 1) && biome !== BIOME.SNOW && CC.hash2(ox + lx, oz + lz, seed + 15) < 0.12) {
+            const wet = this.hs[(lz + 2) * 20 + lx + 3] < SEA || this.hs[(lz + 2) * 20 + lx + 1] < SEA || this.hs[(lz + 3) * 20 + lx + 2] < SEA || this.hs[(lz + 1) * 20 + lx + 2] < SEA;
+            if (wet && b[(h * 16 + lz) * 16 + lx] !== B.WATER) for (let k = 1; k <= 1 + ((CC.hash2(ox + lx, oz + lz, seed + 16) * 3) | 0); k++) put(lx, h + k, lz, B.SUGAR_CANE, true);
+          }
           if (h <= SEA + 1 || h > 86) continue;
           if (CC.Villages.inside(this, ox + lx, oz + lz)) continue;   // villages keep their ground clear
           const wx = ox + lx, wz = oz + lz;
           const r = CC.hash2(wx, wz, seed + 5);
-          const density = biome === BIOME.FOREST ? 0.034 : biome === BIOME.SNOW ? 0.012 : biome === BIOME.DESERT ? 0.004 : 0.003;
+          const density = biome === BIOME.FOREST ? 0.034 : biome === BIOME.JUNGLE ? 0.085 : biome === BIOME.SWAMP ? 0.014 : biome === BIOME.SAVANNA ? 0.006 :
+            biome === BIOME.SNOW ? 0.012 : biome === BIOME.DESERT || biome === BIOME.BADLANDS ? 0.004 : 0.003;
           const inside = lx >= 0 && lx < 16 && lz >= 0 && lz < 16;
           if (r < density) {
             if (this.isCave(wx, h, wz)) continue;            // the ground here was carved away
             const r2 = CC.hash2(wx, wz, seed + 7);
-            const kind = biome === BIOME.DESERT ? 'cactus' : biome === BIOME.SNOW ? 'pine' : biome === BIOME.FOREST && CC.hash2(wx, wz, seed + 6) < 0.25 ? 'pale' : 'oak';
+            const r6 = CC.hash2(wx, wz, seed + 6);
+            const kind = biome === BIOME.DESERT || biome === BIOME.BADLANDS ? 'cactus' : biome === BIOME.SNOW ? 'pine' : biome === BIOME.JUNGLE ? (r6 < 0.4 ? 'bush' : 'teak') :
+              biome === BIOME.SWAMP ? 'swamp' : biome === BIOME.SAVANNA ? (r6 < 0.75 ? 'sun' : 'oak') : biome === BIOME.FOREST && r6 < 0.25 ? 'pale' : 'oak';
+            if (kind === 'cactus' && b[(h * 16 + Math.max(0, Math.min(15, lz))) * 16 + Math.max(0, Math.min(15, lx))] === B.TERRACOTTA) continue;
             CC.buildTree(put, lx, h, lz, kind, r2);
           } else if (inside && b[(h * 16 + lz) * 16 + lx] === B.GRASS) {
             const r3 = CC.hash2(wx, wz, seed + 9);
-            if (r3 < 0.1) put(lx, h + 1, lz, B.TALLGRASS, true);
-            else if (r3 < 0.113) put(lx, h + 1, lz, B.FLOWER_RED, true);
-            else if (r3 < 0.126) put(lx, h + 1, lz, B.FLOWER_YELLOW, true);
+            const grassy = biome === BIOME.JUNGLE ? 0.32 : biome === BIOME.SAVANNA ? 0.28 : 0.1;
+            if (r3 < grassy) put(lx, h + 1, lz, B.TALLGRASS, true);
+            else if (biome === BIOME.SWAMP) { if (r3 < grassy + 0.02) put(lx, h + 1, lz, B.FLOWER_BLUE, true); }
+            else if (r3 < grassy + 0.013) put(lx, h + 1, lz, B.FLOWER_RED, true);
+            else if (r3 < grassy + 0.026) put(lx, h + 1, lz, B.FLOWER_YELLOW, true);
+            else if (r3 < grassy + 0.032) put(lx, h + 1, lz, B.FLOWER_WHITE, true);
+            else if (r3 < grassy + 0.037 && biome === BIOME.PLAINS) put(lx, h + 1, lz, B.FLOWER_PINK, true);
+          } else if (inside && (b[(h * 16 + lz) * 16 + lx] === B.SAND || b[(h * 16 + lz) * 16 + lx] === B.RED_SAND) && (biome === BIOME.DESERT || biome === BIOME.BADLANDS)) {
+            if (CC.hash2(wx, wz, seed + 9) < (biome === BIOME.BADLANDS ? 0.02 : 0.008)) put(lx, h + 1, lz, B.DEAD_BUSH, true);
           }
         }
       }
@@ -202,6 +283,7 @@
       this.crops = new Map();  // "x,y,z" -> [x, y, z] for every crop block in loaded chunks (they grow over time)
       this.fires = new Map();     // "x,y,z" -> [x, y, z] fire blocks (they burn out or spread)
       this.spawners = new Map();  // "x,y,z" -> [x, y, z] mob spawners
+      this.loot = new Map();      // "x,y,z" -> loot table, for chests in dungeons, temples and mineshafts (filled when first opened)
       this.dirtyEdits = new Set();   // chunk keys whose edits changed since the last save
       this.urgent = [];        // chunks to re-mesh right away after an edit
       this.changed = false;    // something needs saving
@@ -258,6 +340,7 @@
       this.gen.generate(c);
       const e = this.edits.get(CC.chunkKey(cx, cz));
       if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id] || id === CC.B.FIRE || id === CC.B.SPAWNER) (c.crops || (c.crops = [])).push(i); }
+      for (const [i, table] of c.loot || []) this.loot.set((cx * 16 + (i & 15)) + ',' + (i >> 8) + ',' + (cz * 16 + ((i >> 4) & 15)), table);
       for (const i of c.crops || []) {
         const x = cx * 16 + (i & 15), y = i >> 8, z = cz * 16 + ((i >> 4) & 15);
         this.track(x, y, z, c.blocks[i]);

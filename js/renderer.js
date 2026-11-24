@@ -27,14 +27,14 @@ out float vAO; out vec2 vMat;
 void main() {
   vec3 p = vec3(float(aA & 511u), float((aA >> 9u) & 4095u), float((aA >> 21u) & 511u)) / 16.0;
   vec2 uv = vec2(float(aB & 31u), float((aB >> 5u) & 31u)) / 16.0;
-  float layer = float((aB >> 10u) & 255u);
+  float layer = float((aB >> 10u) & 1023u);
   vWater = layer == uWaterLayer ? 1.0 : 0.0;
   if (vWater > 0.5) {
     // Gentle waves on the surface. The wave repeats every 8 blocks so chunks line up.
     if (fract(p.y) > 0.01) p.y += sin(p.x * 0.7854 + uTime * 1.4) * cos(p.z * 0.7854 + uTime * 1.1) * 0.045;
   }
   vUV = vec3(uv, layer);
-  vLight = vec2(float((aB >> 18u) & 63u), float((aB >> 24u) & 63u)) / 60.0;
+  vLight = vec2(float((aB >> 20u) & 31u), float((aB >> 25u) & 31u)) / 30.0;
   float ao = 0.52 + 0.16 * float((aB >> 30u) & 3u);
   vShade = SHADE[int((aA >> 30u) & 3u)] * ao;
   vPos = (uModel * vec4(p, 1.0)).xyz + uOrigin;
@@ -301,6 +301,9 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       this.boxes = new Map();
       this.IDENT = new Float32Array(CC.mat4.identity());
       this.shadowMat = new Float32Array(16);
+      this.shadowBase = new Float32Array(16);
+      this.shadowCam = null; this.frameNo = 0; this.shadowFrame = 0;
+      this.mvp32 = new Float32Array(16); this.hand32 = new Float32Array(16);
       this.lightMat = new Float32Array(16);
 
       // All block textures live in one texture array: one layer per tile.
@@ -374,11 +377,26 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
           v[n++] = CC.packB(quad[k][2], quad[k][3], t, 60, lamp, 3);
         }
         m = this.makeMesh(v, n);
+      } else if (CC.MODEL[id]) {                        // stairs, slabs, fences...: their real shape
+        m = this.modelMesh(CC.iconBoxes(id), f => CC.TEXF[id * 6 + f], lamp);
       } else {
         m = this.cubeMesh(f => CC.TEXF[id * 6 + f], 60, lamp);
       }
       this.handMeshes.set(id, m);
       return m;
+    }
+
+    // Several boxes (in 1/16 block, inside a unit cell) as one mesh, textured like the world draws them.
+    modelMesh(boxes, tex, lamp) {
+      const v = new Uint32Array(boxes.length * 48);
+      let n = 0;
+      for (const b of boxes) CC.FACES.forEach((f, fi) => f.c.forEach(c => {
+        const px = c[0] ? b[3] : b[0], py = c[1] ? b[4] : b[1], pz = c[2] ? b[5] : b[2];
+        const u = fi < 2 ? pz : px, vv = fi === 2 || fi === 3 ? pz : 16 - py;
+        v[n++] = CC.packA(px, py, pz, f.shade);
+        v[n++] = CC.packB(u, vv, tex(fi), 60, lamp, 3);
+      }));
+      return this.makeMesh(v, n);
     }
 
     // A w x h x d box (sizes in 1/16 block). tiles: 6 tile indexes, faces +x -x +y -y +z -z.
@@ -510,20 +528,25 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       const L = [s[0] * k / len, s[1] * k / len, s[2] * k / len];
       const fade = CC.smooth(0, 0.15, Math.abs(el));
       const col = env.noSky ? [0, 0, 0] : el < 0 ? [0.045 * fade, 0.06 * fade, 0.1 * fade] : lin3(env.skyColor, 0.9 * fade);
-      const R = ultra ? 80 : 44, size = ultra ? 2048 : 1024, D = R * 1.5 + 140, texel = 2 * R / size;
+      return { L, col, size: ultra ? 2048 : 1024, R: ultra ? 80 : 44, on: !env.noSky && fade > 0.01 };
+    }
+
+    // The matrices that map the world onto the shadow map, centred on the camera.
+    shadowMatrices(light, cam) {
+      const L = light.L, R = light.R, size = light.size, D = R * 1.5 + 140, texel = 2 * R / size;
       // Shadow-map axes: r and u across the map, L toward the light.
       const rl = Math.hypot(L[0], L[1]), r = [-L[1] / rl, L[0] / rl, 0];
       const u = [L[1] * r[2] - L[2] * r[1], L[2] * r[0] - L[0] * r[2], L[0] * r[1] - L[1] * r[0]];
       // Keep the map's pixel grid fixed to the world so shadow edges don't crawl as you walk.
       const ox = cam.x * r[0] + cam.y * r[1] + cam.z * r[2], oy = cam.x * u[0] + cam.y * u[1] + cam.z * u[2];
       const sx = ox - Math.floor(ox / texel) * texel, sy = oy - Math.floor(oy / texel) * texel;
-      const m = this.lightMat, b = this.shadowMat;
+      const m = this.lightMat, b = this.shadowBase;
       const rows = [[r[0] / R, r[1] / R, r[2] / R, sx / R], [u[0] / R, u[1] / R, u[2] / R, sy / R], [-L[0] / D, -L[1] / D, -L[2] / D, 0], [0, 0, 0, 1]];
       for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
         m[j * 4 + i] = rows[i][j];
         b[j * 4 + i] = i < 3 ? rows[i][j] * 0.5 + rows[3][j] * 0.5 : rows[i][j];
       }
-      return { L, col, size, on: !env.noSky && fade > 0.01 };
+      this.shadowCam = { x: cam.x, y: cam.y, z: cam.z, L: L.slice() };
     }
 
     shadowPass(world, cam, scene, light) {
@@ -577,7 +600,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       const fx = this.fxMode !== 'off' ? this.fx : null, ultra = this.fxMode === 'ultra';
       const fovy = cam.fov * Math.PI / 180, tan = Math.tan(fovy / 2);
       const mvp = M.mul(M.perspective(fovy, w / h, 0.08, 1400), M.mul(M.rotX(-cam.pitch), M.rotY(-cam.yaw)));
-      const mvp32 = new Float32Array(mvp);
+      const mvp32 = this.mvp32;
+      mvp32.set(mvp);
       this.time = env.seconds % 3600;
       this.calls = 2; this.quads = 0;        // counted for the F3 profiler
 
@@ -585,7 +609,22 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       if (fx) {
         fx.ensure(w, h);
         light = this.lightFor(env, cam, ultra);
-        if (light.on) this.shadowPass(world, cam, scene, light);
+        if (light.on) {
+          // The shadow map is only redrawn every few frames (or when you move or the sun shifts);
+          // in between, the last one is reused, shifted to where the camera is now.
+          const c0 = this.shadowCam, every = ultra ? 2 : 3;
+          this.frameNo++;
+          if (!c0 || this.shadowWorld !== world || this.frameNo - this.shadowFrame >= every ||
+              Math.abs(cam.x - c0.x) + Math.abs(cam.y - c0.y) + Math.abs(cam.z - c0.z) > 2 ||
+              Math.abs(light.L[0] - c0.L[0]) + Math.abs(light.L[1] - c0.L[1]) > 0.003) {
+            this.shadowMatrices(light, cam);
+            this.shadowPass(world, cam, scene, light);
+            this.shadowFrame = this.frameNo; this.shadowWorld = world;
+          }
+          const b = this.shadowBase, m = this.shadowMat, c = this.shadowCam, dx = cam.x - c.x, dy = cam.y - c.y, dz = cam.z - c.z;
+          m.set(b);
+          for (let i = 0; i < 3; i++) m[12 + i] = b[12 + i] + b[i] * dx + b[4 + i] * dy + b[8 + i] * dz;
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, fx.sceneFbo);
       }
       gl.viewport(0, 0, w, h);
@@ -781,7 +820,8 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
           mesh = this.handMesh(id);
         }
         gl.useProgram(T.p);
-        gl.uniformMatrix4fv(T.u.uMVP, false, new Float32Array(m));
+        this.hand32.set(m);
+        gl.uniformMatrix4fv(T.u.uMVP, false, this.hand32);
         gl.uniform3f(T.u.uOrigin, 0, 0, 0);
         gl.uniform3fv(T.u.uSkyColor, skyC);
         gl.uniform2f(T.u.uLightScale, hand.light, fx ? 0.35 : 1);   // shaders: no fake torch glow on the hand at night

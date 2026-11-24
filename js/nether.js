@@ -82,17 +82,30 @@
           x += r() * 2 - 1; y += r() * 2 - 1; z += r() * 2 - 1;
         }
       }
-      // Glowstone clusters hanging from rock overhead.
-      for (let n = 0; n < 3; n++) {
-        const x0 = (r() * 12 + 2) | 0, z0 = (r() * 12 + 2) | 0;
+      // Glowstone: branching clumps that hang from the cave roof like chandeliers. Each clump starts
+      // under a netherrack ceiling and grows by trying random spots below it; a spot is filled only
+      // when exactly one neighbour is already glowstone, which makes dangling, twiggy shapes.
+      const glowAround = (x, y, z) => {
+        let n = 0;
+        if (x > 0 && b[at(x - 1, y, z)] === B.GLOWSTONE) n++;
+        if (x < 15 && b[at(x + 1, y, z)] === B.GLOWSTONE) n++;
+        if (z > 0 && b[at(x, y, z - 1)] === B.GLOWSTONE) n++;
+        if (z < 15 && b[at(x, y, z + 1)] === B.GLOWSTONE) n++;
+        if (b[at(x, y - 1, z)] === B.GLOWSTONE) n++;
+        if (b[at(x, y + 1, z)] === B.GLOWSTONE) n++;
+        return n;
+      };
+      const clumps = r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0;
+      for (let n = 0; n < clumps; n++) {
+        const x0 = (r() * 6 + 5) | 0, z0 = (r() * 6 + 5) | 0;   // near the middle, so the clump fits in this chunk
         let y0 = -1;
-        for (let y = 118; y > 40; y--) if (b[at(x0, y, z0)] === B.AIR && b[at(x0, y + 1, z0)] === B.NETHERRACK) { y0 = y; break; }
+        for (let y = 118; y > 50; y--) if (b[at(x0, y, z0)] === B.AIR && b[at(x0, y + 1, z0)] === B.NETHERRACK) { y0 = y; break; }
         if (y0 < 0) continue;
-        let x = x0, y = y0, z = z0;
-        for (let k = 0; k < 40; k++) {
-          if (x >= 0 && x < 16 && z >= 0 && z < 16 && y > 32 && b[at(x, y, z)] === B.AIR) b[at(x, y, z)] = B.GLOWSTONE;
-          x = Math.max(0, Math.min(15, x + Math.round(r() * 2 - 1))); z = Math.max(0, Math.min(15, z + Math.round(r() * 2 - 1)));
-          if (r() < 0.55) y--;
+        b[at(x0, y0, z0)] = B.GLOWSTONE;
+        for (let k = 0; k < 1500; k++) {
+          const x = x0 + ((r() * 13) | 0) - 6, z = z0 + ((r() * 13) | 0) - 6, y = y0 - ((r() * 12) | 0);
+          if (x < 0 || x > 15 || z < 0 || z > 15 || y <= LAVA_LEVEL + 2) continue;
+          if (b[at(x, y, z)] === B.AIR && glowAround(x, y, z) === 1) b[at(x, y, z)] = B.GLOWSTONE;
         }
       }
       // Fires burning on bare netherrack
@@ -131,7 +144,8 @@
         for (let t = 8; t + 6 < len; t += 10) if (r() < 0.55) covered.push([t, t + 5 + Math.floor(r() * 3)]);
         const spawner = r() < 0.55 || (i === 3 && spawners === 0);
         if (spawner) spawners++;
-        f.arms.push({ dx, dz, len, covered, spawner });
+        const chest = covered.length && r() < 0.75 ? covered[0][0] + 2 : 0;      // a chest in the first corridor, usually
+        f.arms.push({ dx, dz, len, covered, spawner, chest });
         // Bounding box of the arm plus its end balcony (for spawning Cinders inside).
         const ex = x + dx * len, ez = z + dz * len;
         f.boxes.push([Math.min(x, ex) - 5, Math.min(z, ez) - 5, Math.max(x, ex) + 5, Math.max(z, ez) + 5]);
@@ -180,7 +194,7 @@
         // Pillars reach down from a deck until they meet rock or the lava sea floor.
         const pillar = (x, z) => { if (!inChunk(x, z)) return; for (let yy = y - 1; yy > 4; yy--) { const id = get(x, yy, z); if (id === B.NETHERRACK || id === B.BEDROCK || id === B.SOUL_SAND) break; put(x, yy, z, NB); } };
         // A stretch of bridge or corridor: a 5-wide deck, railings or walls, an optional roof.
-        const section = (x, z, ax, az, roofed, t) => {
+        const section = (x, z, ax, az, roofed, t, arm) => {
           const px = -az, pz = ax;                     // across the bridge
           for (let s = -2; s <= 2; s++) {
             const cx = x + px * s, cz = z + pz * s;
@@ -191,15 +205,19 @@
             else if (t % 8 === 1 || t % 8 === 7) put(cx, y - 1, cz, NB);     // arches between the pillars
             const edge = Math.abs(s) === 2;
             if (roofed) {
-              if (edge) for (let yy = y + 1; yy <= y + 4; yy++) put(cx, yy, cz, (yy === y + 2 || yy === y + 3) && t % 3 === 1 ? B.AIR : NB);   // walls with windows
+              if (edge) for (let yy = y + 1; yy <= y + 4; yy++) put(cx, yy, cz, (yy === y + 2 || yy === y + 3) && t % 3 === 1 ? B.NETHER_FENCE : NB);   // walls with fenced windows
               put(cx, y + 5, cz, NB);
-            } else if (edge) put(cx, y + 1, cz, NB);                          // railings
+              if (arm.chest === t && s === 1) {                               // a chest tucked against the wall
+                put(cx, y + 1, cz, CC.FACING[B.CHEST][CC.dirIndex(-px, -pz)]);
+                (chunk.loot || (chunk.loot = [])).push([idx(cx, y + 1, cz), 'fortress']);
+              }
+            } else if (edge) { put(cx, y + 1, cz, NB); put(cx, y + 2, cz, B.NETHER_FENCE); }   // railings topped with fences
           }
         };
         for (const arm of f.arms) {
           for (let t = 6; t <= arm.len; t++) {
             const roofed = arm.covered.some(([a, b]) => t >= a && t <= b);
-            section(f.x + arm.dx * t, f.z + arm.dz * t, arm.dx, arm.dz, roofed, t);
+            section(f.x + arm.dx * t, f.z + arm.dz * t, arm.dx, arm.dz, roofed, t, arm);
           }
           // Balcony at the end, with a spawner on a little plinth.
           const ex = f.x + arm.dx * (arm.len + 4), ez = f.z + arm.dz * (arm.len + 4);
@@ -223,7 +241,27 @@
           for (let yy = y + 1; yy <= y + 6; yy++) put(x, yy, z, edge && !(door && yy <= y + 3) ? NB : B.AIR);
           put(x, y + 7, z, NB);
           if (edge && (Math.abs(dx) === 5 && Math.abs(dz) === 5)) pillar(x, z);
-          if (!edge && Math.abs(dx) === 3 && Math.abs(dz) === 3) put(x, y + 1, z, B.SOUL_SAND);
+          if (edge) put(x, y + 8, z, B.NETHER_FENCE);                        // a railing round the roof terrace
+          // Wart gardens: soul sand beds in three corners of the hall.
+          const cornerX = dx >= 2 ? 1 : dx <= -2 ? -1 : 0, cornerZ = dz >= 2 ? 1 : dz <= -2 ? -1 : 0;
+          if (!edge && cornerX && cornerZ && !(cornerX === 1 && cornerZ === -1)) {
+            put(x, y, z, B.SOUL_SAND);
+            put(x, y + 1, z, B.NETHER_WART + ((CC.hash2(x, z, gen.seed + 31) * 4) | 0));
+            (chunk.crops || (chunk.crops = [])).push(idx(x, y + 1, z));
+          }
+        }
+        // A spiral stair round a pillar in the last corner climbs up through the roof. Each step is
+        // half a block higher than the one before (slabs and full blocks), so you can walk all the way up.
+        const sx = f.x + 3, sz = f.z - 3;
+        const RING = [[-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0]];
+        for (let yy = y + 1; yy <= y + 6; yy++) put(sx, yy, sz, NB);
+        for (let n = 0; n < 14; n++) {
+          const [ax, az] = RING[n % 8], x = sx + ax, z = sz + az, s = (n + 1) / 2;   // s: height of this step above the floor
+          if (!inChunk(x, z)) continue;
+          if (n < 8) for (let yy = y + 1; yy < y + 1 + Math.floor(s); yy++) put(x, yy, z, NB);
+          if (s % 1) put(x, y + 1 + Math.floor(s), z, B.NETHER_BRICK_SLAB);
+          else if (n >= 8) put(x, y + s, z, NB);
+          if (n < 8 && n !== 4 && n !== 5) put(x, y + 7, z, B.AIR);         // an opening in the roof over the upper turn (4 and 5 become the way out)
         }
       }
     },

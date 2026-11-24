@@ -282,6 +282,7 @@
   const cloth = {
     white: [234, 234, 234], red: [176, 50, 46], orange: [226, 132, 46], yellow: [236, 206, 62],
     green: [84, 150, 58], blue: [54, 86, 186], purple: [132, 62, 176], black: [38, 38, 42],
+    light_gray: [158, 158, 152], gray: [72, 74, 78], cyan: [40, 130, 140], light_blue: [104, 162, 222], magenta: [186, 74, 178], pink: [232, 150, 178], lime: [128, 196, 48], brown: [110, 72, 44],
   };
   for (const name in cloth) {
     tile('cloth_' + name, (d, r) => {
@@ -880,11 +881,12 @@
   });
 
   // Spawn eggs: an egg in the mob's two colours.
-  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap', 'cinder', 'ashen'];
-  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap', 'Cinder', 'Ashen Shambler'];
+  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap', 'cinder', 'ashen', 'ashbone', 'weeper', 'magma'];
+  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap', 'Cinder', 'Ashen Shambler', 'Ashbone', 'Weeper', 'Magma Blob'];
   const EGG_COLORS = [[PIG, [200, 110, 110]], [COW, [232, 226, 216]], [[236, 234, 228], [200, 170, 150]], [[244, 244, 240], [210, 40, 40]],
     [RABBIT, [236, 230, 220]], [WOLF, [120, 110, 100]], [SETTLER, [150, 112, 70]], [STONEC, [255, 170, 40]],
-    [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]], [[92, 30, 18], [255, 160, 40]], [[70, 62, 60], [244, 204, 70]]];
+    [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]], [[92, 30, 18], [255, 160, 40]], [[70, 62, 60], [244, 204, 70]],
+    [[40, 40, 44], [110, 110, 116]], [[236, 236, 234], [170, 170, 176]], [[64, 30, 20], [250, 160, 40]]];
   CC.EGG_TYPES.forEach((type, i) => tile('egg_' + type, (d, r) => {
     const [a, b] = EGG_COLORS[i];
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -1025,6 +1027,151 @@
     });
   }
 
+  // ------------------------------------------- building blocks, biomes and tools ---
+  tile('iron_bars', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const bar = x % 8 === 3 || x % 8 === 4, rail = y === 2 || y === 3 || y === 28 || y === 29;
+      if (bar || rail) px(d, x, y, mul([150, 152, 160], (bar && x % 8 === 3 ? 1.18 : 0.86) * (0.92 + r() * 0.12)));
+    }
+  });
+  tile('flower_blue', (d, r) => flower(d, r, [70, 112, 222], [236, 230, 130]));
+  tile('flower_white', (d, r) => flower(d, r, [238, 238, 232], [242, 200, 64]));
+  tile('flower_pink', (d, r) => flower(d, r, [238, 146, 186], [250, 232, 126]));
+  tile('sugar_cane', (d, r) => {
+    for (const x0 of [5, 14, 23]) for (let y = 0; y < S; y++) for (let x = x0; x < x0 + 3; x++) {
+      const joint = (y + x0) % 9 === 0;
+      px(d, x, y, mul([136, 196, 86], (joint ? 0.68 : x === x0 ? 1.15 : x === x0 + 2 ? 0.82 : 1) * (0.92 + r() * 0.12)));
+    }
+    for (let k = 0; k < 6; k++) { const x0 = [6, 15, 24][k % 3], y0 = 6 + k * 4; line(d, x0, y0, x0 + (k % 2 ? 5 : -5), y0 - 4, 1, [104, 168, 66]); }
+  });
+  tile('bookshelf', (d, r) => {
+    const COLS = [[150, 40, 40], [50, 80, 150], [60, 120, 60], [168, 134, 60], [110, 60, 120], [96, 64, 42]];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (y < 3 || y > 28 || y === 15 || y === 16) { px(d, x, y, mul([176, 140, 88], (y === 0 || y === 16 ? 1.12 : y === 2 || y === 31 ? 0.7 : 1) * (0.93 + r() * 0.12))); continue; }
+      const band = y < 15 ? 0 : 1, bx = x + band * 3, book = (bx / 4) | 0;
+      const c = COLS[(CC.hash2(book, band, 5) * COLS.length) | 0], top = (band ? 17 : 3) + ((CC.hash2(book, band, 9) * 4) | 0);
+      px(d, x, y, y < top ? [42, 30, 22] : mul(c, (bx % 4 === 0 ? 0.6 : 1) * (y === top ? 1.25 : 1) * (0.92 + r() * 0.12)));
+    }
+  });
+  tile('cobweb', d => {
+    const W = [236, 236, 242];
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + 0.2; line(d, 16, 16, 16 + Math.cos(a) * 17, 16 + Math.sin(a) * 17, 0.8, W); }
+    for (const rad of [4, 8, 12]) for (let k = 0; k < 72; k++) { const a = k / 72 * 6.283; px(d, Math.round(16 + Math.cos(a) * rad), Math.round(16 + Math.sin(a) * rad), W); }
+  });
+  tile('vines', (d, r) => {
+    for (let s = 0; s < 8; s++) {
+      let x = (r() * 32) | 0;
+      const len = 14 + ((r() * 18) | 0);
+      for (let y = 0; y < len; y++) {
+        if (r() < 0.25) x += r() < 0.5 ? -1 : 1;
+        px(d, x, y, mul([46, 108, 38], 0.8 + r() * 0.4));
+        if (r() < 0.4) px(d, x + (r() < 0.5 ? -1 : 1), y, mul([64, 140, 50], 0.8 + r() * 0.4));
+      }
+    }
+  });
+  tile('lily_pad', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - 15.5, dy = y - 15.5, q = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      if (q < 14 && !(a > -0.3 && a < 0.15 && q > 1.5)) px(d, x, y, mul([44, 122, 42], (q > 12.6 ? 0.72 : 1) * (1 + Math.sin(a * 9) * 0.06) * (0.88 + r() * 0.2)));
+    }
+  });
+  tile('dead_bush', (d, r) => {
+    const c = [122, 88, 50];
+    line(d, 16, 31, 16, 19, 1.3, c);
+    for (let k = 0; k < 8; k++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.6, len = 6 + r() * 9, y0 = 19 + r() * 10; line(d, 16, y0, 16 + Math.cos(a) * len, y0 + Math.sin(a) * len, 1, mul(c, 0.75 + r() * 0.45)); }
+  });
+  tile('red_sand', (d, r) => { surface(d, r, [192, 104, 52], 0.08, 0.07); speckle(d, r, 50, 0.88); speckle(d, r, 24, 1.08); });
+  const TERRA = { terracotta: [152, 94, 68], terracotta_orange: [162, 84, 38], terracotta_yellow: [186, 132, 36], terracotta_red: [142, 60, 46],
+    terracotta_brown: [80, 54, 38], terracotta_white: [210, 178, 160], terracotta_light_gray: [134, 106, 98] };
+  for (const n in TERRA) tile(n, (d, r) => { surface(d, r, TERRA[n], 0.07, 0.05); speckle(d, r, 30, 0.93); });
+  tile('teak_log_side', (d, r) => { bark(d, r, [96, 72, 40], 30); speckle(d, r, 40, 0.8); });
+  tile('teak_log_top', (d, r) => rings(d, r, [178, 124, 80], [92, 70, 40], 3));
+  tile('teak_leaves', (d, r) => leaves(d, r, [42, 124, 30]));
+  tile('sapling_teak', sapling([42, 124, 30], [96, 72, 40]));
+  tile('sun_log_side', (d, r) => bark(d, r, [112, 106, 98], 22));
+  tile('sun_log_top', (d, r) => rings(d, r, [186, 98, 56], [112, 106, 98], 3));
+  tile('sun_leaves', (d, r) => leaves(d, r, [98, 132, 40]));
+  tile('sapling_sun', sapling([98, 132, 40], [112, 106, 98]));
+  // Dyes: a little pile of coloured powder.
+  CC.DYES = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+  CC.DYE_NAMES = ['White', 'Orange', 'Magenta', 'Light Blue', 'Yellow', 'Lime', 'Pink', 'Gray', 'Light Gray', 'Cyan', 'Purple', 'Blue', 'Brown', 'Green', 'Red', 'Black'];
+  CC.DYE_RGB = { white: [240, 240, 236], orange: [236, 132, 40], magenta: [196, 76, 190], light_blue: [110, 172, 230], yellow: [244, 212, 56], lime: [132, 204, 44],
+    pink: [240, 156, 186], gray: [80, 82, 88], light_gray: [160, 160, 154], cyan: [36, 138, 150], purple: [128, 56, 180], blue: [52, 76, 190],
+    brown: [118, 76, 44], green: [76, 112, 36], red: [180, 44, 40], black: [32, 32, 36] };
+  for (const c of CC.DYES) tile('dye_' + c, (d, r) => { blob(d, 16, 19, 9, 8, CC.DYE_RGB[c], r, 0.22); blob(d, 13, 15, 3, 2.5, mul(CC.DYE_RGB[c], 1.25), r, 0); finish(d); });
+  tile('paper', (d, r) => { poly(d, [[7, 6], [25, 4], [26, 26], [8, 28]], [238, 234, 222], r); for (let y = 10; y < 25; y += 4) line(d, 10, y, 22, y - 1, 0.6, [196, 190, 178]); finish(d); });
+  tile('book', (d, r) => { poly(d, [[6, 8], [22, 5], [26, 24], [10, 27]], [128, 62, 40], r); poly(d, [[9, 9], [22, 6.5], [23.5, 9.5], [10, 12]], [238, 232, 216], r); line(d, 7, 9, 11, 27, 1.5, [92, 44, 30]); finish(d); });
+  tile('compass', (d, r) => { disc(d, 16, 16, 12, [150, 152, 158], r); disc(d, 16, 16, 9.5, [214, 208, 196], r); line(d, 16, 16, 21, 9, 1.4, [214, 40, 40]); line(d, 16, 16, 11, 23, 1.4, [92, 92, 98]); finish(d); });
+  tile('clock', (d, r) => {
+    disc(d, 16, 16, 12, [226, 184, 60], r);
+    for (let y = 7; y < 26; y++) for (let x = 7; x < 26; x++) { const q = Math.hypot(x - 15.5, y - 15.5); if (q < 9.5) px(d, x, y, y < 16 ? mul([78, 140, 226], 0.9 + r() * 0.2) : mul([62, 122, 40], 0.9 + r() * 0.2)); }
+    disc(d, 20, 11, 2.5, [250, 232, 96]); finish(d);
+  });
+  tile('map_empty', (d, r) => { rect(d, 5, 5, 26, 26, [218, 204, 164], r); rect(d, 5, 5, 26, 5, [184, 168, 126]); rect(d, 5, 26, 26, 26, [184, 168, 126]); finish(d); });
+  tile('map', (d, r) => {
+    rect(d, 5, 5, 26, 26, [218, 204, 164], r);
+    blob(d, 12, 13, 6, 5, [110, 150, 80], r, 0.4); blob(d, 21, 20, 5, 6, [90, 130, 200], r, 0.4); blob(d, 20, 10, 3, 3, [120, 160, 90], r, 0.3);
+    line(d, 8, 22, 15, 19, 0.6, [150, 40, 40]); finish(d);
+  });
+  tile('fishing_rod', d => { line(d, 6, 27, 25, 5, 1.8, HANDLE); line(d, 25, 5, 27, 21, 0.6, [226, 226, 226]); stamp(d, 27, 22, 1, [170, 170, 180]); finish(d); });
+  const fish = (body, belly) => (d, r) => { blob(d, 14, 16, 10, 6, body, r, 0.1); poly(d, [[22, 16], [29, 10], [29, 22]], mul(body, 0.85), r); blob(d, 13, 18, 7, 2.5, belly, r, 0); px(d, 7, 14, [20, 20, 20]); finish(d); };
+  tile('raw_fish', fish([120, 150, 172], [212, 222, 222]));
+  tile('cooked_fish', fish([172, 120, 70], [224, 182, 122]));
+  tile('boat', (d, r) => { poly(d, [[3, 13], [29, 13], [25, 24], [7, 24]], [152, 114, 64], r); rect(d, 3, 11, 28, 13, [120, 88, 48], r); line(d, 9, 16, 23, 16, 0.6, [110, 80, 44]); finish(d); });
+  tile('cocoa', (d, r) => { blob(d, 16, 17, 7, 10, [142, 86, 40], r, 0.1); line(d, 16, 8, 16, 26, 0.6, [110, 64, 30]); finish(d); });
+  tile('glowstone_dust', (d, r) => { blob(d, 16, 19, 10, 7, [238, 204, 112], r, 0.3); speckle(d, r, 40, 1.2); finish(d); });
+  tile('bobber', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, y < 16 ? [222, 40, 40] : [238, 238, 238]); });
+
+  // ---------------------------------------------------- the Nether, part two ---
+  // Nether wart: four growth stages of knobbly red sprouts.
+  for (let s = 0; s < 4; s++) tile('wart' + s, (d, r) => {
+    const n = 3 + s * 2, top = 26 - s * 5;
+    for (let k = 0; k < n; k++) {
+      const x = 4 + ((k * 7 + s * 3) % 24), h = top + ((r() * 4) | 0);
+      line(d, x, 31, x + (r() - 0.5) * 3, h, 1.2, [118, 22, 26]);
+      disc(d, x, h, 1.4 + s * 0.45, [166, 34, 38], r);
+    }
+  });
+  tile('nether_wart_item', (d, r) => { for (let k = 0; k < 4; k++) disc(d, 10 + k * 4, 18 - (k % 2) * 4, 3.4, [160, 32, 38], r); finish(d); });
+  // Ashbone: a tall soot-black skeleton from the fortresses.
+  tile('ashbone_bone', (d, r) => { surface(d, r, [30, 30, 33], 0.2, 0.15); for (let y = 2; y < S; y += 6) rect(d, 0, y, 31, y, [26, 26, 30]); });
+  tile('ashbone_skull', (d, r) => surface(d, r, [36, 36, 40], 0.18, 0.12));
+  tile('ashbone_face', (d, r) => {
+    surface(d, r, [36, 36, 40], 0.18, 0.12);
+    rect(d, 6, 12, 12, 18, [10, 10, 12]); rect(d, 19, 12, 25, 18, [10, 10, 12]);
+    rect(d, 14, 20, 17, 23, [16, 16, 18]); for (let x = 8; x < 24; x += 3) rect(d, x, 26, x + 1, 28, [14, 14, 16]);
+  });
+  tile('ashbone_skull_item', (d, r) => {
+    rect(d, 7, 6, 24, 24, [56, 56, 60], r); rect(d, 9, 25, 22, 27, [46, 46, 50], r);
+    rect(d, 10, 12, 13, 15, [12, 12, 14]); rect(d, 18, 12, 21, 15, [12, 12, 14]); rect(d, 15, 18, 16, 20, [16, 16, 18]); finish(d);
+  });
+  // The Weeper: a huge, pale floating cube with a sad face, trailing tentacles.
+  tile('weeper_skin', (d, r) => { surface(d, r, [232, 232, 230], 0.08, 0.05); speckle(d, r, 30, 0.94); });
+  const weeperFace = open => (d, r) => {
+    surface(d, r, [232, 232, 230], 0.08, 0.05);
+    if (open) { rect(d, 6, 9, 12, 12, [40, 40, 44]); rect(d, 19, 9, 25, 12, [40, 40, 44]); rect(d, 11, 18, 20, 26, [120, 20, 20]); rect(d, 13, 20, 18, 24, [200, 60, 30]); }
+    else {
+      rect(d, 6, 11, 12, 12, [40, 40, 44]); rect(d, 19, 11, 25, 12, [40, 40, 44]); rect(d, 12, 21, 19, 22, [40, 40, 44]);
+      for (let y = 13; y < 20; y++) { px(d, 8, y, [150, 170, 200]); px(d, 22, y + 1, [150, 170, 200]); }   // tears
+    }
+  };
+  tile('weeper_face', weeperFace(false));
+  tile('weeper_face_fire', weeperFace(true));
+  tile('weeper_tear', (d, r) => { poly(d, [[16, 4], [23, 18], [16, 28], [9, 18]], [206, 226, 236], r); blob(d, 14, 15, 2, 3, [250, 252, 255], r, 0); finish(d); });
+  // Magma blobs: glowing cracks in dark rock.
+  tile('magma_skin', (d, r) => {
+    surface(d, r, [60, 30, 22], 0.25, 0.2);
+    for (let k = 0; k < 9; k++) { let x = r() * 32, y = r() * 32; for (let s = 0; s < 8; s++) { px(d, x | 0, y | 0, [250, 140 + r() * 60, 30]); x += r() * 2 - 1; y += r() * 2 - 1; } }
+  });
+  tile('magma_face', (d, r) => {
+    surface(d, r, [60, 30, 22], 0.25, 0.2);
+    rect(d, 7, 11, 12, 14, [250, 200, 60]); rect(d, 19, 11, 24, 14, [250, 200, 60]); rect(d, 9, 20, 22, 22, [250, 120, 30]);
+  });
+  tile('magma_cream', (d, r) => { blob(d, 16, 17, 9, 8, [222, 140, 40], r, 0.25); blob(d, 14, 14, 3, 2.5, [250, 220, 120], r, 0); finish(d); });
+  tile('gold_nugget', (d, r) => { blob(d, 16, 17, 6, 5, [242, 200, 66], r, 0.4); blob(d, 14, 15, 2, 1.5, [255, 244, 170], r, 0); finish(d); });
+  tile('fire_charge', (d, r) => { disc(d, 16, 16, 9, [70, 40, 30], r); for (let k = 0; k < 18; k++) px(d, 9 + ((r() * 14) | 0), 9 + ((r() * 14) | 0), [250, 130 + r() * 90, 30]); finish(d); });
+  tile('ash', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, [90, 86, 84]); });
+
   // ------------------------------------------------------------ painting ---
   function paint(t, i) {
     const d = new Uint8ClampedArray(S * S * 4);
@@ -1045,6 +1192,14 @@
     const out = new Uint8Array(tiles.length * S * S * 4);
     tiles.forEach((t, i) => out.set(t.data, i * S * S * 4));
     return out;
+  };
+
+  // The average colour of a tile (maps use it).
+  CC.tileColor = function (i) {
+    const d = tiles[i].data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let k = 0; k < d.length; k += 4) if (d[k + 3] > 128) { r += d[k]; g += d[k + 1]; b += d[k + 2]; n++; }
+    return n ? [r / n, g / n, b / n] : [128, 128, 128];
   };
 
   CC.tileCanvas = function (i) {
@@ -1070,13 +1225,32 @@
     g.fillRect(0, 0, S, S);
     return c;
   }
+  // Boxes in the same view as the cube icons: each box shows its top, its +z side (left) and its +x side (right).
+  function drawModel(g, boxes, id) {
+    const k = 42 / S, h = 21 / S, K = 42 / 16, Hh = 21 / 16, f = id * 6;
+    const order = boxes.slice().sort((a, b) => (a[0] + a[3] + a[2] + a[5] + (a[1] + a[4]) * 0.5) - (b[0] + b[3] + b[2] + b[5] + (b[1] + b[4]) * 0.5));
+    const top = CC.tileCanvas(CC.TEXF[f + 2]), left = shaded(CC.TEXF[f + 4], 0.22), right = shaded(CC.TEXF[f + 0], 0.42);
+    const crop = (img, sx0, sy0, sx1, sy1) => { if (sx1 > sx0 && sy1 > sy0) g.drawImage(img, sx0, sy0, sx1 - sx0, sy1 - sy0, sx0, sy0, sx1 - sx0, sy1 - sy0); };
+    for (const b of order) {
+      const [x0, y0, z0, x1, y1, z1] = b;
+      g.setTransform(k, h, -k, h, 48, 6 + K * (16 - y1));
+      crop(top, x0 * 2, z0 * 2, x1 * 2, z1 * 2);
+      g.setTransform(k, h, 0, k, 48 - K * z1, 6 + Hh * z1);
+      crop(left, x0 * 2, (16 - y1) * 2, x1 * 2, (16 - y0) * 2);
+      g.setTransform(k, -h, 0, k, 48 + K * (x1 - 16), 6 + Hh * (x1 + 16));
+      crop(right, (16 - z1) * 2, (16 - y1) * 2, (16 - z0) * 2, (16 - y0) * 2);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
   CC.icon = function (id) {
     if (iconCache[id]) return iconCache[id];
     const c = document.createElement('canvas');
     c.width = c.height = 96;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    if (CC.isFlat(id)) {                                                   // items, plants, torches, doors: flat sprite
+    if (CC.MODEL && CC.MODEL[id]) {                                        // stairs, slabs, fences...: their real shape
+      drawModel(g, CC.iconBoxes(id), id);
+    } else if (CC.isFlat(id)) {                                            // items, plants, torches, doors: flat sprite
       g.drawImage(CC.tileCanvas(CC.flatTile(id)), 4, 4, 88, 88);
     } else {
       // Isometric cube: top, the -z face (a block's front) on the left, +x on the right.

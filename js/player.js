@@ -24,16 +24,7 @@
       this.stepped = false;
     }
 
-    collides() {
-      const w = this.world;
-      const x0 = Math.floor(this.x - HW), x1 = Math.floor(this.x + HW);
-      const y0 = Math.floor(this.y), y1 = Math.floor(this.y + HEIGHT);
-      const z0 = Math.floor(this.z - HW), z1 = Math.floor(this.z + HW);
-      for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-        if (CC.SOLID[w.get(x, y, z)]) return true;
-      }
-      return false;
-    }
+    collides() { return CC.bodyHits(this.world, this.x, this.y, this.z, HW, HEIGHT); }
 
     // Would a block placed at (bx,by,bz) overlap the player?
     overlapsBlock(bx, by, bz) {
@@ -41,37 +32,8 @@
              bz + 1 > this.z - HW && bz < this.z + HW;
     }
 
-    // Move one axis at a time, in small steps, stopping at solid blocks.
-    move(dx, dy, dz) {
-      const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.4) || 1;
-      dx /= n; dy /= n; dz /= n;
-      let wall = false;
-      for (let i = 0; i < n; i++) {
-        if (dy) {
-          this.y += dy;
-          if (this.collides()) {
-            if (dy < 0) { this.y = Math.floor(this.y) + 1 + EPS; this.onGround = true; }
-            else this.y = Math.floor(this.y + HEIGHT) - HEIGHT - EPS;
-            this.vy = 0; dy = 0;
-          }
-        }
-        if (dx) {
-          this.x += dx;
-          if (this.collides()) {
-            this.x = dx > 0 ? Math.floor(this.x + HW) - HW - EPS : Math.floor(this.x - HW) + 1 + HW + EPS;
-            this.vx = 0; dx = 0; wall = true;
-          }
-        }
-        if (dz) {
-          this.z += dz;
-          if (this.collides()) {
-            this.z = dz > 0 ? Math.floor(this.z + HW) - HW - EPS : Math.floor(this.z - HW) + 1 + HW + EPS;
-            this.vz = 0; dz = 0; wall = true;
-          }
-        }
-      }
-      return wall;
-    }
+    // Move one axis at a time, stopping at solid blocks; walking steps up onto slabs and stairs.
+    move(dx, dy, dz, wasGround) { return CC.moveBody(this.world, this, dx, dy, dz, this.flying ? 0 : 0.6, wasGround); }
 
     // Is there solid ground under the player's feet at (x, z)?
     groundAt(x, z) {
@@ -96,6 +58,7 @@
       this.onLadder = !this.flying && !!(CC.CLIMB[feet] || CC.CLIMB[waist]);
       this.inFire = feet === B.FIRE || waist === B.FIRE;
       this.inPortal = !!(CC.PORTAL[feet] || CC.PORTAL[waist]);
+      this.inWeb = feet === B.COBWEB || waist === B.COBWEB;
       const under = w.get(fx, Math.floor(this.y - 0.05), fz);
       const swimming = (this.inWater || this.inLava) && !this.flying;
 
@@ -108,6 +71,7 @@
       if (under === B.SOUL_SAND && this.onGround && !this.flying) speed *= 0.45;   // soul sand drags at your feet
       if (this.onLadder) speed = Math.min(speed, 2.2);
       if (inp.slow) speed *= 0.35;                  // eating
+      if (this.inWeb && !this.flying) { speed *= 0.15; this.vy = Math.max(this.vy, -1); this.fallPeak = this.y; }   // cobwebs hold you
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
       const wx = (mx * c - mz * s) * speed, wz = (-mx * s - mz * c) * speed;
       const grip = Math.min(1, (this.knock > 0 ? 1.5 : this.flying ? 6 : this.onGround ? 14 : swimming ? 4 : 3) * dt);
@@ -140,7 +104,7 @@
         if (!this.groundAt(this.x + mdx, this.z)) { mdx = 0; this.vx = 0; }
         if (!this.groundAt(this.x + mdx, this.z + mdz)) { mdz = 0; this.vz = 0; }
       }
-      const wall = this.move(mdx, this.vy * dt, mdz);
+      const wall = this.move(mdx, this.vy * dt, mdz, wasGround);
       this.wallHit = wall;
       if (wall && swimming && inp.jump) this.vy = Math.max(this.vy, 6.5);    // climb out of water
       if (this.onGround && this.flying) this.flying = false;
@@ -180,7 +144,15 @@
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = world.get(x, y, z);
-      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2) && !CC.NOTARGET[id]) return { x, y, z, nx, ny, nz, id, t };
+      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2) && !CC.NOTARGET[id]) {
+        if (CC.SHAPE[id] >= 4) {
+          // Partly-filled blocks (slabs, stairs, fences...): only their boxes count, so you can aim past the gaps.
+          const bx = x, bz = z, by = y;
+          const boxes = CC.shapeBoxes(id, (ddx, ddz) => world.get(bx + ddx, by, bz + ddz)).slice();
+          const h = CC.rayCell(ox, oy, oz, dx, dy, dz, x, y, z, boxes, maxDist);
+          if (h && h.t <= maxDist) return { x, y, z, nx: h.nx, ny: h.ny, nz: h.nz, id, t: h.t, hx: ox + dx * h.t, hy: oy + dy * h.t, hz: oz + dz * h.t };
+        } else return { x, y, z, nx, ny, nz, id, t, hx: ox + dx * t, hy: oy + dy * t, hz: oz + dz * t };
+      }
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }
@@ -204,7 +176,7 @@
       if (actx.state === 'suspended') actx.resume();
       const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2], click: [1900, 0.035, 0.12],
         eat: [1300, 0.09, 0.3], hit: [520, 0.12, 0.5], tool: [2600, 0.3, 0.4], mobhurt: [760, 0.16, 0.4], grunt: [170, 0.35, 0.35], fizz: [3200, 0.35, 0.18],
-        boom: [220, 1.5, 1.0], bow: [2600, 0.14, 0.35], hiss: [6500, 1.5, 0.14] }[kind];
+        boom: [220, 1.5, 1.0], bow: [2600, 0.14, 0.35], hiss: [6500, 1.5, 0.14], moan: [150, 2.4, 0.35], lavapop: [1100, 0.1, 0.3] }[kind];
       const src = actx.createBufferSource(), filter = actx.createBiquadFilter(), gain = actx.createGain();
       src.buffer = noise;
       filter.type = 'lowpass';

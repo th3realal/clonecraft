@@ -17,10 +17,10 @@
   CC.REPLACEABLE = new Uint8Array(N);    // can be built over (air, water, plants)
   CC.LEAF = new Uint8Array(N);           // tree foliage (drawn solid when Fancy Leaves is off)
   CC.NEEDS_FLOOR = new Uint8Array(N);    // pops off when the block below goes (plants, torches)
-  CC.TEXF = new Uint8Array(N * 6);       // tile per face: TEXF[id*6 + face], faces +x -x +y -y +z -z
-  CC.TEX_TOP = new Uint8Array(N);
-  CC.TEX_BOT = new Uint8Array(N);
-  CC.TEX_SIDE = new Uint8Array(N);
+  CC.TEXF = new Uint16Array(N * 6);      // tile per face: TEXF[id*6 + face], faces +x -x +y -y +z -z
+  CC.TEX_TOP = new Uint16Array(N);
+  CC.TEX_BOT = new Uint16Array(N);
+  CC.TEX_SIDE = new Uint16Array(N);
   CC.HARD = new Float32Array(N);         // hardness: break time is based on this (Infinity = unbreakable)
   CC.TOOL = [];                          // best tool: 'pickaxe' | 'axe' | 'shovel' | undefined
   CC.LEVEL = new Int8Array(N).fill(-1);  // pickaxe tier needed to get a drop (-1 = anything works)
@@ -215,6 +215,92 @@
   def(115, 'NETHER_BRICKS', 'Nether Bricks', 'nether_bricks', pick(2, 0));
   def(116, 'QUARTZ_BLOCK', 'Block of Quartz', 'quartz_block', pick(0.8, 0));
   def(117, 'SPAWNER', 'Spawner', 'spawner', pick(5, 0, { opaque: false, drop: 0 }));
+
+  // ------------------------------------------------ shaped building blocks ---
+  // Their shapes (lists of boxes) and how they connect live in shapes.js.
+  CC.STAIRS = {};        // id -> { mat: full block id, facing 0-3 }   (the high step is on the facing side)
+  CC.SLAB = {};          // id -> { mat: full block id, top: 0 | 1, base: bottom slab id }
+  CC.MODEL = new Uint8Array(N);    // drawn as a little 3D model in the hand and inventory (not a flat sprite)
+  const STAIR_MATS = [
+    ['OAK', 'Oak', 'planks', 9, { hard: 2, tool: 'axe' }],
+    ['COBBLE', 'Cobblestone', 'cobble', 4, pick(2, 0)],
+    ['STONEBRICK', 'Stone Brick', 'stonebrick', 30, pick(1.5, 0)],
+    ['BRICK', 'Brick', 'brick', 17, pick(2, 0)],
+    ['SANDSTONE', 'Sandstone', ['sandstone_top', 'sandstone_top', 'sandstone_side'], 20, pick(0.8, 0)],
+    ['NETHER_BRICK', 'Nether Brick', 'nether_bricks', 115, pick(2, 0)],
+  ];
+  STAIR_MATS.forEach(([key, name, tex, mat, o], m) => {
+    const first = 118 + m * 4;
+    for (let k = 0; k < 4; k++) {
+      def(first + k, k ? null : key + '_STAIRS', name + ' Stairs', tex, Object.assign({}, o, { shape: 5, opaque: false, solid: true, atten: 15, base: first, drop: first, hidden: k > 0 }));
+      CC.STAIRS[first + k] = { mat, facing: k };
+      CC.MODEL[first + k] = 1;
+    }
+  });
+  const SLAB_MATS = [STAIR_MATS[0], STAIR_MATS[1], ['STONE', 'Stone', 'stone', 3, pick(1.5, 0)], STAIR_MATS[2], STAIR_MATS[3], STAIR_MATS[4], STAIR_MATS[5]];
+  SLAB_MATS.forEach(([key, name, tex, mat, o], m) => {
+    const first = 142 + m * 2;
+    for (let top = 0; top < 2; top++) {
+      def(first + top, top ? null : key + '_SLAB', name + ' Slab', tex, Object.assign({}, o, { shape: 4, opaque: false, atten: 15, solid: true,
+        box: top ? [0, 8, 0, 16, 16, 16] : [0, 0, 0, 16, 8, 16], base: first, drop: first, hidden: !!top }));
+      CC.SLAB[first + top] = { mat, top, base: first };
+      CC.MODEL[first + top] = 1;
+    }
+  });
+  // Fences, walls, panes and bars join up with their neighbours (see CONNECT in shapes.js).
+  CC.CONNECT = new Uint8Array(N);  // 1 wooden fence, 2 nether brick fence, 3 wall, 4 pane or bars
+  def(156, 'FENCE', 'Oak Fence', 'planks', { shape: 6, opaque: false, solid: true, hard: 2, tool: 'axe' });
+  def(157, 'NETHER_FENCE', 'Nether Brick Fence', 'nether_bricks', pick(2, 0, { shape: 6, opaque: false, solid: true }));
+  // Fence gates: 158 + axis*2 + open (axis 0 = the gate runs along x, 1 = along z).
+  for (let k = 0; k < 4; k++) {
+    def(158 + k, k ? null : 'GATE', 'Oak Fence Gate', 'planks', { shape: 5, opaque: false, solid: !(k & 1), hard: 2, tool: 'axe', base: 158, drop: 158, hidden: k > 0, interact: 'gate' });
+    CC.MODEL[158 + k] = 1;
+  }
+  CC.gateInfo = id => ({ axis: (id - 158) >> 1, open: (id - 158) & 1 });
+  def(162, 'COBBLE_WALL', 'Cobblestone Wall', 'cobble', pick(2, 0, { shape: 6, opaque: false, solid: true }));
+  def(163, 'GLASS_PANE', 'Glass Pane', 'glass', { shape: 6, opaque: false, solid: true, hard: 0.3, drop: 0 });
+  def(164, 'IRON_BARS', 'Iron Bars', 'iron_bars', pick(5, 0, { shape: 6, opaque: false, solid: true }));
+  CC.CONNECT[156] = 1; CC.CONNECT[157] = 2; CC.CONNECT[162] = 3; CC.CONNECT[163] = CC.CONNECT[164] = 4;
+  for (const id of [156, 157, 162, 163, 164]) CC.MODEL[id] = 1;
+
+  // Cloth in the other eight colours (16 in all, like the dyes).
+  [['LIGHT_GRAY', 'Light Gray'], ['GRAY', 'Gray'], ['CYAN', 'Cyan'], ['LIGHT_BLUE', 'Light Blue'], ['MAGENTA', 'Magenta'], ['PINK', 'Pink'], ['LIME', 'Lime'], ['BROWN', 'Brown']]
+    .forEach(([key, name], i) => def(165 + i, 'CLOTH_' + key, name + ' Cloth', 'cloth_' + key.toLowerCase(), cloth));
+
+  // Plants and nature
+  def(173, 'FLOWER_BLUE', 'Blue Orchid', 'flower_blue', plant);
+  def(174, 'FLOWER_WHITE', 'White Daisy', 'flower_white', plant);
+  def(175, 'FLOWER_PINK', 'Pink Tulip', 'flower_pink', plant);
+  def(176, 'SUGAR_CANE', 'Sugar Cane', 'sugar_cane', { shape: 1, hard: 0, crop: true });
+  def(177, 'BOOKSHELF', 'Bookshelf', ['planks', 'planks', 'bookshelf'], { hard: 1.5, tool: 'axe', drop: 381 });
+  def(178, 'COBWEB', 'Cobweb', 'cobweb', { shape: 1, hard: 4, tool: 'sword', drop: 273 });
+  CC.DIRS.forEach(([dx, , dz], k) => {
+    def(179 + k, k ? null : 'VINES', 'Vines', 'vines', { shape: 4, solid: false, hard: 0.2, box: edge(-dx, -dz, 1, 0, 16), support: [-dx, 0, -dz],
+      base: 179, drop: 179, hidden: k > 0, icon: 'vines', leaf: false });
+    CC.CLIMB[179 + k] = 1;
+  });
+  def(183, 'LILY_PAD', 'Lily Pad', 'lily_pad', { shape: 4, solid: true, hard: 0, box: [0, 0, 0, 16, 1, 16], icon: 'lily_pad' });
+  def(184, 'DEAD_BUSH', 'Dead Bush', 'dead_bush', { shape: 1, hard: 0, drop: 256 });
+  def(185, 'RED_SAND', 'Red Sand', 'red_sand', { hard: 0.5, tool: 'shovel', falls: true });
+  [['TERRACOTTA', 'Terracotta', 'terracotta'], ['TERRACOTTA_ORANGE', 'Orange Terracotta', 'terracotta_orange'], ['TERRACOTTA_YELLOW', 'Yellow Terracotta', 'terracotta_yellow'],
+    ['TERRACOTTA_RED', 'Red Terracotta', 'terracotta_red'], ['TERRACOTTA_BROWN', 'Brown Terracotta', 'terracotta_brown'], ['TERRACOTTA_WHITE', 'White Terracotta', 'terracotta_white'],
+    ['TERRACOTTA_LIGHT_GRAY', 'Light Gray Terracotta', 'terracotta_light_gray']].forEach(([key, name, tex], i) => def(186 + i, key, name, tex, pick(1.25, 0)));
+  // Two more kinds of tree: teak (jungles) and sunwood (savannas).
+  def(193, 'TEAK_LOG', 'Teak Log', ['teak_log_top', 'teak_log_top', 'teak_log_side'], { hard: 2, tool: 'axe' });
+  def(194, 'TEAK_LEAVES', 'Teak Leaves', 'teak_leaves', leaf);
+  def(195, 'TEAK_SAPLING', 'Teak Sapling', 'sapling_teak', { shape: 1, hard: 0, crop: true });
+  def(196, 'SUN_LOG', 'Sunwood Log', ['sun_log_top', 'sun_log_top', 'sun_log_side'], { hard: 2, tool: 'axe' });
+  def(197, 'SUN_LEAVES', 'Sunwood Leaves', 'sun_leaves', leaf);
+  def(198, 'SUN_SAPLING', 'Sunwood Sapling', 'sapling_sun', { shape: 1, hard: 0, crop: true });
+  CC.CROP[195] = { kind: 'sapling', tree: 'teak', stage: 0, last: false, next: 0 };
+  CC.CROP[198] = { kind: 'sapling', tree: 'sun', stage: 0, last: false, next: 0 };
+  CC.CROP[176] = { kind: 'cane', stage: 0, last: false, next: 0 };
+  // Nether wart: grows only on soul sand (in fortress gardens), slowly, without water.
+  crop(199, 'NETHER_WART', 'Nether Wart', 'wart', 4);
+  CC.LOGS = new Uint8Array(N);     // tree trunks (leaves stay alive near them)
+  for (const id of [7, 22, 193, 196]) CC.LOGS[id] = 1;
+  CC.SAPLING_OF = { 8: 73, 23: 74, 24: 75, 194: 195, 197: 198 };    // leaves -> the sapling they drop
+  for (const id of [118, 119, 120, 121, 142, 143, 156, 158, 159, 160, 161, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179, 180, 181, 182, 183, 184, 193, 194, 195, 196, 197, 198]) CC.FLAMMABLE[id] = 1;
 
   for (const id of [7, 8, 9, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38, 52, 56, 72, 73, 74, 75]) CC.FLAMMABLE[id] = 1;   // wood, leaves, plants, cloth, hay, TNT
   for (let id = 48; id < 52; id++) CC.FLAMMABLE[id] = 1;                                   // chests

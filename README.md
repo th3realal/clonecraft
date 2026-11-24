@@ -39,7 +39,19 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
 
 ## Features
 
-- **World:** endless and generated from a seed, with plains, forests, deserts, tundra, mountains, oceans, caves and ores
+- **World:** endless and generated from a seed, with caves, ores, mountains, oceans and these biomes:
+  - plains, forests, deserts, tundra
+  - jungles: dense, tall teak trees hung with vines, and thick bushes
+  - swamps: flat marshland with shallow pools, lily pads, blue orchids and vine-covered oaks
+  - savannas: tall grass and flat-topped sunwood trees
+  - badlands: red sand and stepped mesas striped with coloured terracotta, with cacti and dead bushes
+  - sugar cane grows along shorelines
+- **Structures:**
+  - villages (see below)
+  - dungeons: mossy cobblestone rooms deep underground with a monster spawner and one or two chests
+  - desert temples: sandstone pyramids with a hidden room under the floor holding four chests (careful: there's TNT under it)
+  - mineshafts: long tunnels propped with wooden beams, with cobwebs and the occasional chest
+  - each chest's loot is rolled the first time you open it
 - **Modes:** **Creative** (every block and item, flight, instant breaking) and **Survival**
 - **Survival:**
   - health, hunger with hidden saturation, regeneration when well fed, starving, drowning, fall damage, and dropping everything when you die
@@ -79,17 +91,29 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - lava in deep caves, buckets for water and lava, and obsidian where water meets lava
   - mining is 5x slower underwater or off the ground
   - saplings grow into trees (bone meal speeds them up), leaves wither when the trunk is cut, and TNT is lit with flint and steel
+  - stairs and slabs in seven materials (walk up them without jumping; two slabs make a full block), fences and fence gates (too tall to jump), cobblestone walls, glass panes and iron bars that join up with their neighbours
+  - bookshelves, terracotta in seven colours, cloth in all 16 colours, vines you can climb, cobwebs that hold you
+- **Dyes:** 16 colours from flowers (now including blue orchids, white daisies and pink tulips), bone meal, coal, cocoa and cactus, or by mixing two dyes; dye any cloth or terracotta
+- **Fishing:** cast a rod into water, wait for the float to dip, then reel in for fish (cook them), the odd bit of junk, or treasure
+- **Boats:** place one on water, right-click to get in, steer with W/A/S/D, sneak to get out
+- **Maps, compass and clock:** a map fills in as you explore the area it covers; hold a compass to find your way home, or a clock to see the time of day underground
 - **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, cloth and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack never goes out)
 - **The Nether:**
   - build an obsidian frame (4 wide, 5 tall, corners optional; up to 23x23) and light the inside with flint and steel to make a portal
   - stand in it for 4 seconds to travel; every block in the Nether is 8 blocks in the overworld, and the game reuses or builds a matching portal on the other side
   - caverns of netherrack over a lava sea at y 31, with soul sand (slows you down), gravel, glowstone and quartz ore
-  - Nether fortresses: long bridges of nether bricks with covered halls and a central room, guarded by Cinder spawners
+  - Nether fortresses: long bridges with fenced railings, covered corridors with fenced windows and chests, Cinder spawner balconies, and a central hall with nether wart gardens and a spiral stair up to a roof terrace
+  - nether wart grows only on soul sand (no water needed); plant what you find in fortress gardens
   - Cinders fly, hover and throw bursts of three fireballs; killing one drops a Cinder Rod, which crafts into 2 Cinder Essence (and burns in a furnace for 120 seconds)
-  - Ashen Shamblers wander in groups and leave you alone until you hit one, then the whole group attacks
-  - water boils away and beds explode
-- **Blocks and items:** 68 blocks and 97 items (including spawn eggs for every mob in Creative) with 32x32 textures, including torches, workstations, ores, glass, lamps, plants, coloured cloth and Nether blocks (netherrack, soul sand, glowstone, quartz, nether bricks)
-- **Achievements:** 38, following the path from punching trees to iron tools, surviving the night and reaching a Nether fortress
+  - Ashen Shamblers wander in groups and leave you alone until you hit one, then the whole group attacks; they drop gold nuggets
+  - Ashbones: tall, soot-black skeletons that guard fortresses with stone swords; their hits wither you (your hearts turn black and drain for 10 seconds), and they sometimes drop their skull
+  - Weepers: huge pale floaters over the lava seas that wail and spit exploding fireballs from far away; hit a fireball back to bring one down in one shot
+  - Magma Blobs: bouncing lumps of hot rock in three sizes; big ones split into smaller ones when they die
+  - water boils away, beds explode, lava runs faster and further, maps show only static, and compasses and clocks spin
+  - drifting ash, distant wails and popping lava
+  - fire charges (blast powder + Cinder Essence + coal) light fires and portals like flint and steel, one use each
+- **Blocks and items:** 113 blocks and 134 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 141 recipes
+- **Achievements:** 43, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding treasure, fishing and sailing
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
 - **Shaders** (Options > Video, on by default; Off gives the classic look):
   - real-time shadows from the sun and moon, including leaves, mobs and players
@@ -101,7 +125,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - Ultra draws sharper, longer shadows (needs a stronger graphics card)
 - **Options:** FOV, sensitivity, volume, difficulty, render distance, brightness, GUI scale, performance settings and rebindable keys
 - **Saving:** your world saves automatically in the browser (one world at a time); only chunks you changed are rewritten
-- **Performance:** press F3 to see what limits the frame rate; Auto resolution (Options > Video) lowers sharpness when the graphics card can't keep up
+- **Performance:** press F3 to see what limits the frame rate; Auto resolution (Options > Video) lowers sharpness when the graphics card can't keep up; with shaders on, the shadow map is reused for a few frames instead of being redrawn every frame (about half the drawing work), and terrain loading takes less time per frame when the game is already running slowly
 
 ## How the code is organised
 
@@ -113,13 +137,15 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/textures.js` | Paints every block, item, mob and HUD texture with code |
 | `js/blocks.js` | The block list: hardness, best tool, drops, light |
 | `js/items.js` | Items, tools, food, fuel, smelting, crafting recipes, creative tabs |
+| `js/shapes.js` | Blocks that aren't whole cubes (stairs, slabs, fences...): their boxes, and the movement and collision code they need |
 | `js/villages.js` | Village placement and layout, buildings, professions and trades |
-| `js/world.js` | Chunk storage and terrain generation |
+| `js/structures.js` | Dungeons, desert temples, mineshafts and the loot in their chests |
+| `js/world.js` | Chunk storage, terrain, biomes and trees |
 | `js/nether.js` | Nether terrain and fortress generation |
 | `js/mesher.js` | Lighting, and turning blocks into triangles |
 | `js/fx.js` | Shader effects: shadow map, bloom, sun rays, tone mapping, anti-aliasing |
 | `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item (classic and shader versions) |
-| `js/player.js` | Movement, collision, ray-casting, sound effects |
+| `js/player.js` | Player movement, ray-casting (aiming), sound effects |
 | `js/entities.js` | Mobs (models, AI, spawning, breeding, taming), arrows, particles and dropped items |
 | `js/inventory.js` | Inventory, crafting table, furnace, chest and creative screens |
 | `js/game.js` | Menus, options, input, survival rules, mining and combat, saving, main loop |
@@ -135,6 +161,7 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 - **Add a village building:** add a kind to the `kinds` list in `layout()` and draw it in `building()` in `js/villages.js`.
 - **Add an achievement:** add a line to `ACHIEVEMENTS` in `js/game.js`.
 - **Change the terrain:** edit `column()` in `js/world.js` (heights and biomes) or `plants()` (trees and flowers).
+- **Add a structure:** write a builder like `dungeon()` in `js/structures.js` and call it from `CC.Structures.build`. Put chests in `chunk.loot` with a loot table name.
 - **Change the feel:** walking speed, jump strength and gravity are in `update()` in `js/player.js`.
 
 Tip: open `index.html?demo` to jump straight into a test world without menus.

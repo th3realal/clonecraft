@@ -11,48 +11,11 @@
   const I = CC.I;
 
   // ------------------------------------------------------------- physics ---
-  // pass: true lets the box through doors (villagers open them).
-  function boxHits(world, x, y, z, hw, h, pass) {
-    const x0 = Math.floor(x - hw), x1 = Math.floor(x + hw), y0 = Math.floor(y), y1 = Math.floor(y + h);
-    const z0 = Math.floor(z - hw), z1 = Math.floor(z + hw);
-    for (let by = y0; by <= y1; by++) for (let bz = z0; bz <= z1; bz++) for (let bx = x0; bx <= x1; bx++) {
-      const id = world.get(bx, by, bz);
-      if (CC.SOLID[id] && !(pass && CC.DOOR[id])) return true;
-    }
-    return false;
-  }
-  // Move a box one axis at a time, stopping at solid blocks. Returns true if a wall was hit.
-  function moveBox(world, e, dx, dy, dz) {
-    const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.4) || 1, E = 1e-4;
-    dx /= n; dy /= n; dz /= n;
-    let wall = false;
-    e.onGround = false;
-    for (let i = 0; i < n; i++) {
-      if (dy) {
-        e.y += dy;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
-          if (dy < 0) { e.y = Math.floor(e.y) + 1 + E; e.onGround = true; } else e.y = Math.floor(e.y + e.h) - e.h - E;
-          e.vy = 0; dy = 0;
-        }
-      }
-      if (dx) {
-        e.x += dx;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
-          e.x = dx > 0 ? Math.floor(e.x + e.hw) - e.hw - E : Math.floor(e.x - e.hw) + 1 + e.hw + E;
-          e.vx = 0; dx = 0; wall = true;
-        }
-      }
-      if (dz) {
-        e.z += dz;
-        if (boxHits(world, e.x, e.y, e.z, e.hw, e.h, e.pass)) {
-          e.z = dz > 0 ? Math.floor(e.z + e.hw) - e.hw - E : Math.floor(e.z - e.hw) + 1 + e.hw + E;
-          e.vz = 0; dz = 0; wall = true;
-        }
-      }
-    }
-    if (!e.onGround && e.vy <= 0 && boxHits(world, e.x, e.y - 0.02, e.z, e.hw, e.h, e.pass)) e.onGround = true;
-    return wall;
-  }
+  // Collision lives in shapes.js (it knows about slabs, stairs and fences).
+  // pass: true lets the box through doors and gates (villagers open them).
+  const boxHits = (world, x, y, z, hw, h, pass) => CC.bodyHits(world, x, y, z, hw, h, pass);
+  // Mobs step up onto slabs and stairs like the player does.
+  const moveBox = (world, e, dx, dy, dz) => CC.moveBody(world, e, dx, dy, dz, e.def ? 0.6 : 0, e.onGround);
   CC.boxHits = boxHits;
 
   // Rough light level at a point: [sky 0-1, lamp 0-1]. Used to shade mobs and items.
@@ -272,6 +235,43 @@
       P('armR', [4, 12, 4], [6, 22, 0], [-2, -10, -2], skin('ash_skin'), 'swordArm'),
       P('sword', [1, 2, 12], [6, 22, 0], [-0.5, -11, -12], skin('gold_bar'), 'swordArm')],
   };
+  // The Ashbone: a tall, soot-black skeleton that guards fortresses with a stone sword.
+  // Its hits wither you: your health drains for a while afterwards.
+  const ABONE = skin('ashbone_bone');
+  CC.MOBS.ashbone = {
+    name: 'Ashbone', hp: 20, w: 0.7, h: 2.4, speed: 2.7, hostile: true, fireproof: true, damage: 8, wither: 10, range: 16,
+    drops: [[257, 0, 1], [276, 0, 2]], rare: [[393, 0.04]],
+    parts: [P('legL', [3, 15, 3], [-2, 15, 0], [-1.5, -15, -1.5], ABONE, 'legA'), P('legR', [3, 15, 3], [2, 15, 0], [-1.5, -15, -1.5], ABONE, 'legB'),
+      P('body', [9, 14, 5], [0, 15, 0], [-4.5, 0, -2.5], ABONE),
+      P('head', [9, 9, 9], [0, 29, 0], [-4.5, 0, -4.5], skin('ashbone_skull', 'ashbone_face'), 'head'),
+      P('armL', [3, 15, 3], [-6, 27, 0], [-1.5, -13, -1.5], ABONE, 'legB'),
+      P('armR', [3, 15, 3], [6, 27, 0], [-1.5, -13, -1.5], ABONE, 'swordArm'),
+      P('sword', [1, 2, 14], [6, 27, 0], [-0.5, -14, -14], skin('stone'), 'swordArm')],
+  };
+  // The Weeper: a huge pale floater over the lava seas. It wails, and from far away it
+  // spits slow fireballs that explode. Hit a fireball back at it to bring it down.
+  CC.MOBS.weeper = {
+    name: 'Weeper', hp: 10, w: 4, h: 4, speed: 1.6, hostile: true, flies: true, fireproof: true, weeper: true, range: 64,
+    drops: [[394, 0, 1], [278, 0, 2]],
+    parts: [P('body', [64, 64, 64], [0, 6, 0], [-32, 0, -32], skin('weeper_skin', 'weeper_face'), null, null, { when: m => !(m.charging > 0.5) }),
+      P('bodyFire', [64, 64, 64], [0, 6, 0], [-32, 0, -32], skin('weeper_skin', 'weeper_face_fire'), null, null, { when: m => m.charging > 0.5 }),
+      ...[[-20, -20], [0, -22], [20, -20], [-22, 0], [0, 0], [22, 0], [-20, 20], [0, 22], [20, 20]].map(([x, z], k) =>
+        P('tent' + k, [4, 14 + (k * 7) % 12, 4], [x, 8, z], [-2, -14 - (k * 7) % 12, -2], skin('weeper_skin'), 'tentacle', null, { tent: k }))],
+  };
+  // Magma blobs: bouncing lumps of hot rock. Big ones split into smaller ones when they die.
+  CC.MOBS.magma = {
+    name: 'Magma Blob', hp: 16, w: 0.51, h: 0.51, speed: 2.6, hostile: true, fireproof: true, hop: true, blob: true, range: 16, damage: 3,
+    drops: [],
+    parts: [P('body', [8, 8, 8], [0, 0, 0], [-4, 0, -4], skin('magma_skin', 'magma_face'))],
+  };
+  // A boat: not alive, but built like a mob so it can be hit, saved and ridden.
+  const PLANK = skin('planks');
+  CC.MOBS.boat = {
+    name: 'Boat', hp: 4, w: 1.3, h: 0.55, speed: 0, vehicle: true, heavy: true, drops: [[389, 1, 1]],
+    parts: [P('floor', [14, 2, 22], [0, 0, 0], [-7, 1, -11], PLANK),
+      P('left', [2, 5, 22], [0, 0, 0], [-9, 2, -11], PLANK), P('right', [2, 5, 22], [0, 0, 0], [7, 2, -11], PLANK),
+      P('front', [14, 5, 2], [0, 0, 0], [-7, 2, -13], PLANK), P('back', [14, 5, 2], [0, 0, 0], [-7, 2, 11], PLANK)],
+  };
   const PASSIVE = ['pig', 'cow', 'sheep', 'chicken'];
 
 
@@ -294,9 +294,12 @@
       this.age = 0;                  // negative while a baby; counts up to 0, then it's grown
       this.love = 0; this.breedCD = 0;
       this.fuse = 0; this.stuck = 0; this.lastX = x; this.lastZ = z; this.detour = 0;
+      if (this.def.blob) this.setSize(2);
     }
 
     get baby() { return this.age < 0; }
+    // Magma blobs come in sizes 1, 2 and 4: bigger means more health, a bigger hop and a harder hit.
+    setSize(s) { this.size = s; this.hw = this.def.w / 2 * s; this.h = this.def.h * s; this.hp = s * s; return this; }
     setBaby() { this.age = -1200; this.hw = this.def.w / 4; this.h = this.def.h / 2; }
 
     // Returns false when the mob should be removed.
@@ -314,6 +317,7 @@
         this.sky = CC.openSky(w, this.x, this.y + this.h, this.z);
         if (this.love > 0) ctx.particles('heart_p', this.x, this.y + this.h, this.z, 1, 0.6);
       }
+      if (d.vehicle) return this.vehicleUpdate(ctx, dt);
       const pdist = Math.hypot(p.x - this.x, p.z - this.z);
 
       // Monsters give up when far away (they respawn closer).
@@ -341,7 +345,18 @@
       } else if (t) {
         const tdx = t.x - this.x, tdz = t.z - this.z, td = Math.hypot(tdx, tdz), tdy = t.y - this.y;
         this.lookAt(t, dt);
-        if (d.blaster) {
+        if (d.weeper) {
+          // Hang high above, keep its distance, and lob an exploding fireball every few seconds.
+          const see = sees(w, this.x, this.y + 2.5, this.z, t.x, t.y + 1.6, t.z);
+          this.flyY = t.y + 7 + Math.sin(this.clock * 0.4) * 3;
+          if (td > 36 || !see) { goal = t; speed = d.speed; }
+          else { this.wantYaw = Math.atan2(-tdx, -tdz) + Math.sin(this.clock * 0.3) * 0.6; speed = td < 16 ? -d.speed * 0.5 : d.speed * 0.2; }
+          if (see && td < 60 && this.attackCD <= 0) {
+            this.charging = (this.charging || 0) + dt;
+            if (this.charging > 1) { this.charging = 0; this.attackCD = 3 + Math.random() * 2; ctx.weeperShot(this, t); }
+          } else if (!see) this.charging = 0;
+          if (Math.random() < dt * 0.1) ctx.sound('moan', this);
+        } else if (d.blaster) {
           // Hover above and around the target; every few seconds, glow and fire three fireballs.
           const see = sees(w, this.x, this.y + 1.4, this.z, t.x, t.y + (t.h || 1.6) * 0.6, t.z);
           this.flyY = t.y + 2 + Math.sin(this.clock * 0.9) * 1.2;
@@ -439,7 +454,7 @@
     pickTarget(ctx) {
       const d = this.def, p = ctx.player;
       const alive = e => e && !e.dead && (e !== p || ctx.alive());
-      const near = (e, r) => alive(e) && dist2(e, this) < r * r && Math.abs(e.y - this.y) < 12;
+      const near = (e, r) => alive(e) && dist2(e, this) < r * r && Math.abs(e.y - this.y) < (d.weeper ? 48 : 12);
       const canPlayer = ctx.canTarget();
       if (this.revenge && near(this.revenge, 24) && (this.revenge !== p || canPlayer)) return this.revenge;
       this.revenge = null;
@@ -525,10 +540,11 @@
       const d = this.def;
       this.attackCD = d.golem ? 1.2 : 1;
       this.swing = 1;
-      let dmg = d.damage || 2;
+      let dmg = this.size ? [0, 3, 4, 0, 6][this.size] : d.damage || 2;
       if (d.golem) dmg = 7 + Math.floor(Math.random() * 15);
       if (t === ctx.player) {
         ctx.hurtPlayer(d.golem ? dmg : ctx.scaleDamage(dmg), d.name, this.x, this.z, this);
+        if (d.wither) ctx.witherPlayer(d.wither);
         if (d.golem) ctx.player.vy = 9;
       } else if (t.damage(dmg, this, ctx) && d.golem) t.vy = 9;
     }
@@ -542,9 +558,28 @@
       this.headPitch += (Math.max(-0.8, Math.min(0.8, -pitch)) - this.headPitch) * Math.min(1, dt * 8);
     }
 
+    // Boats float on water and are steered by whoever rides them (this.input: fwd, back, left, right).
+    vehicleUpdate(ctx, dt) {
+      const w = ctx.world, inp = this.input || {};
+      this.input = null;
+      const turn = ((inp.left ? 1 : 0) - (inp.right ? 1 : 0)) * 2.4 * dt;
+      this.yaw += turn; this.turned = turn;
+      const wy = Math.floor(this.y + 0.25), here = w.get(Math.floor(this.x), wy, Math.floor(this.z)), below = w.get(Math.floor(this.x), wy - 1, Math.floor(this.z));
+      const afloat = here === B.WATER || below === B.WATER;
+      const push = ((inp.fwd ? 1 : 0) - (inp.back ? 0.5 : 0)) * (afloat ? 9 : 1.2);
+      this.vx += (-Math.sin(this.yaw) * push - this.vx * (afloat ? 0.9 : 6)) * dt;
+      this.vz += (-Math.cos(this.yaw) * push - this.vz * (afloat ? 0.9 : 6)) * dt;
+      if (here === B.WATER) this.vy = Math.min(this.vy + 30 * dt, 2);            // bob back up to the surface
+      else if (below === B.WATER && this.y - wy < 0.3) this.vy *= Math.max(0, 1 - 8 * dt);
+      else this.vy -= 25 * dt;
+      moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
+      this.walk = 0;
+      return true;
+    }
+
     physics(ctx, dt, speed, target) {
       const w = ctx.world, d = this.def;
-      if (d.hop && speed && this.onGround) this.vy = 5.5;                     // rabbits move in hops
+      if (d.hop && speed && this.onGround) this.vy = d.blob ? 5.5 + (this.size || 1) * 0.9 : 5.5;                     // rabbits move in hops
       const mul = d.hop && this.onGround && !this.dead ? 0 : 1;
       const fx = -Math.sin(this.yaw) * speed * mul, fz = -Math.cos(this.yaw) * speed * mul;
       const grip = Math.min(1, (this.knock > 0 ? 1 : this.onGround ? 10 : d.hop ? 6 : 2) * dt);
@@ -597,10 +632,18 @@
         this.dead = 1e-4;
         if (!this.baby) {
           let drops = typeof this.def.drops === 'function' ? this.def.drops(this) : this.def.drops;
-          if (this.def.killDrops && from && from.player) drops = drops.concat(this.def.killDrops);   // some drops only come from a player's kill
+          if (this.def.killDrops && from && from.player) drops = drops.concat(this.def.killDrops);
+          if (this.def.rare && from && from.player) for (const [id, chance] of this.def.rare) if (Math.random() < chance) ctx.spawnDrop({ id, count: 1, dmg: 0 }, this.x, this.y + 0.5, this.z);
+          if (this.def.blob && this.size >= 2 && Math.random() < 0.3) ctx.spawnDrop({ id: 395, count: 1, dmg: 0 }, this.x, this.y + 0.3, this.z);   // some drops only come from a player's kill
           for (const [id, lo, hi] of drops) {
             const n = lo + Math.floor(Math.random() * (hi - lo + 1));
             if (n > 0) ctx.spawnDrop({ id, count: n, dmg: 0 }, this.x, this.y + 0.5, this.z);
+          }
+        }
+        if (this.def.blob && this.size > 1) {
+          for (let n = 2 + Math.floor(Math.random() * 3); n > 0; n--) {
+            const c = ctx.addMob('magma', this.x + (Math.random() - 0.5) * this.hw, this.y + 0.2, this.z + (Math.random() - 0.5) * this.hw);
+            c.setSize(this.size / 2); c.vy = 4;
           }
         }
         ctx.onKill(this, from);
@@ -615,6 +658,7 @@
       M.turnY(BASE, this.yaw);
       if (this.dead) M.turnZ(BASE, Math.min(1, this.dead * 4) * Math.PI / 2);
       if (this.baby) M.grow(BASE, 0.5, 0.5, 0.5);
+      if (this.size) M.grow(BASE, this.size, this.size, this.size);
       if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; M.grow(BASE, s, 1 + this.fuse * 0.05, s); }
       const sw = Math.sin(this.phase) * 0.8 * this.walk, hurt = this.hurt > 0 || this.dead ? 1 : 0;
       const flash = (this.fuse > 0 && Math.floor(this.fuse * 6) % 2) || (this.charging > 0.5 && Math.floor(this.clock * 10) % 2) ? 1 : 0;
@@ -629,6 +673,7 @@
         else if (a === 'aim') rx += this.target ? 1.5 : sw * 0.5;
         else if (a === 'golemArm') rx += this.swing > 0 ? -Math.sin(this.swing * Math.PI) * 1.8 : sw * 0.6;
         else if (a === 'orbit') ry += part.orbit[0] + this.clock * part.orbit[1];
+        else if (a === 'tentacle') rx += Math.sin(this.clock * 2 + part.tent * 1.3) * 0.3;
         else if (a === 'swordArm') rx += (this.target ? 0.9 : sw * 0.6) - Math.sin(this.swing * Math.PI) * 1.2;
         else if (a === 'tail') rx += this.tamed ? 0.5 - Math.min(0.4, (20 - this.hp) * 0.03) : 0;
         else if (a === 'wingL' || a === 'wingR') rz += (this.onGround ? 0 : Math.abs(Math.sin(this.phase * 6 + performance.now() / 60)) * 0.9) * (a === 'wingL' ? -1 : 1);
@@ -660,7 +705,7 @@
     // Extra state that's saved with the world.
     saveExtra() {
       const e = {};
-      for (const k of ['prof', 'level', 'xp', 'offers', 'home', 'doorIn', 'doorOut', 'box', 'center', 'tamed', 'sitting', 'sheared', 'village']) if (this[k] !== undefined) e[k] = this[k];
+      for (const k of ['prof', 'level', 'xp', 'offers', 'home', 'doorIn', 'doorOut', 'box', 'center', 'tamed', 'sitting', 'sheared', 'village', 'size']) if (this[k] !== undefined) e[k] = this[k];
       if (this.age < 0) e.age = Math.round(this.age);
       return e;
     }
@@ -702,6 +747,16 @@
         const t = rayBox(this.x, this.y, this.z, dx, dy, dz, limit, p.x - p.hw, p.y, p.z - p.hw, p.x + p.hw, p.y + p.h, p.z + p.hw);
         if (t !== null && (!hit || t < hit.t)) hit = { player: true, t };
       }
+      if (this.blast && (hit || (block && CC.SOLID[block.id]))) {
+        // A Weeper's fireball bursts. Sent back into a Weeper, it brings it down in one hit.
+        const t = hit ? hit.t : block.t;
+        const bx = this.x + dx * t, by = this.y + dy * t, bz = this.z + dz * t;
+        if (hit && hit.mob && hit.mob.def.weeper && this.deflected) { hit.mob.invuln = 0; hit.mob.damage(1000, { x: bx, z: bz, player: true }, ctx); ctx.returned(); }
+        else if (hit && hit.player) ctx.hurtPlayer(ctx.scaleDamage(6), this.shooter.def ? this.shooter.def.name : 'fireball', bx - dx, bz - dz, this.shooter.def ? this.shooter : null);
+        ctx.explode(bx - dx * 0.3, by - dy * 0.3, bz - dz * 0.3, 1, this.shooter && this.shooter.def ? this.shooter : null);
+        for (let k = 0; k < 4; k++) ctx.placeFire(Math.floor(bx + Math.random() * 3 - 1.5), Math.floor(by + Math.random() * 2 - 0.5), Math.floor(bz + Math.random() * 3 - 1.5));
+        return false;
+      }
       if (hit && this.fire) {                              // fireball: 5 damage and sets the target alight
         if (hit.player) { ctx.hurtPlayer(ctx.scaleDamage(5), this.shooter.def.name, this.x - dx, this.z - dz, this.shooter); ctx.ignitePlayer(5); }
         else if (!hit.mob.def.fireproof) { hit.mob.damage(5, this.shooter, ctx, 0.4); hit.mob.fireT = 5; }
@@ -732,7 +787,7 @@
       const h = Math.hypot(this.vx, this.vz);
       if (!this.stuck) { this.yaw = Math.atan2(-this.vx, -this.vz); this.pitch = Math.atan2(this.vy, h); }
       if (this.fire) {
-        const r = record(out, LIGHT_GLOW), m = r.model, s = 5 / 16;
+        const r = record(out, LIGHT_GLOW), m = r.model, s = this.blast ? 12 / 16 : 5 / 16;
         M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
         M.turnY(m, this.age * 6); M.turnX(m, this.age * 4);
         M.grow(m, s, s, s); M.move(m, -0.5, -0.5, -0.5);
@@ -767,7 +822,8 @@
       const a = Math.random() * TAU, s = Math.random() * spread;
       this.vx = Math.cos(a) * s; this.vz = Math.sin(a) * s; this.vy = (Math.random() * 1.2 + 0.4) * spread;
       this.life = this.max = 0.6 + Math.random() * 0.8; this.size = size || 2;
-      this.grav = tile === 'smoke' || tile === 'heart_p' ? -1.5 : 14;
+      this.grav = tile === 'smoke' || tile === 'heart_p' ? -1.5 : tile === 'ash' ? 0.35 : 14;
+      if (tile === 'ash') this.life = this.max = 3 + Math.random() * 3;   // Nether ash drifts down slowly
     }
     update(ctx, dt) {
       this.life -= dt;
@@ -843,6 +899,58 @@
     }
   }
 
+  // -------------------------------------------------------------- bobber ---
+  // The end of a fishing line. In water it waits a while, then dips under (a bite);
+  // reeling in during a bite catches something.
+  class Bobber {
+    constructor(owner, x, y, z, vx, vy, vz) {
+      this.owner = owner; this.x = x; this.y = y; this.z = z; this.vx = vx; this.vy = vy; this.vz = vz;
+      this.hw = 0.1; this.h = 0.2; this.onGround = false; this.age = 0;
+      this.wait = 5 + Math.random() * 20; this.bite = 0; this.inWater = false;
+    }
+    update(ctx, dt) {
+      const w = ctx.world, p = this.owner;
+      this.age += dt;
+      if (this.gone || Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) > 32) return false;
+      const fx = Math.floor(this.x), fz = Math.floor(this.z);
+      this.inWater = w.get(fx, Math.floor(this.y + 0.05), fz) === B.WATER;
+      if (this.inWater) {
+        const surface = Math.floor(this.y + 0.05) + (w.get(fx, Math.floor(this.y + 0.05) + 1, fz) === B.WATER ? 1 : 0.88);
+        this.vy += ((surface - this.y) * 30 - this.vy * 6) * dt;
+        this.vx *= Math.max(0, 1 - 4 * dt); this.vz *= Math.max(0, 1 - 4 * dt);
+        if (this.bite > 0) {
+          this.bite -= dt; this.vy = -1.5;
+          if (this.bite <= 0) this.wait = 5 + Math.random() * 20;             // got away
+        } else if ((this.wait -= dt) <= 0) {
+          this.bite = 0.9;
+          ctx.particles('spark', this.x, this.y + 0.2, this.z, 6, 0.6);
+          ctx.sound('pop', this);
+        } else if (this.wait < 2 && Math.random() < dt * 6) ctx.particles('spark', this.x + (Math.random() - 0.5) * this.wait, this.y + 0.15, this.z + (Math.random() - 0.5) * this.wait, 1, 0.2);
+      } else this.vy -= 18 * dt;
+      moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
+      if (this.onGround) { this.vx *= 0.5; this.vz *= 0.5; }
+      return true;
+    }
+    draws(cam, renderer, out) {
+      const r = record(out, LIGHT_GLOW), m = r.model;
+      M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
+      M.grow(m, 0.16, 0.16, 0.16);
+      M.move(m, -0.5, 0, -0.5);
+      r.mesh = cubeMesh(renderer, 'bobber', 16, T('bobber'));
+      // The line: a sagging row of dots from the rod tip to the float.
+      const p = this.owner, yaw = p.yaw;
+      const hx = p.x - Math.sin(yaw) * 0.6 - Math.cos(yaw) * 0.35, hy = p.y + p.eye - 0.1, hz = p.z - Math.cos(yaw) * 0.6 + Math.sin(yaw) * 0.35;
+      const dist = Math.hypot(this.x - hx, this.y - hy, this.z - hz), n = Math.min(40, Math.ceil(dist * 4));
+      for (let i = 1; i < n; i++) {
+        const t = i / n, sag = Math.sin(t * Math.PI) * Math.min(1.2, dist * 0.08);
+        const q = record(out, LIGHT_GLOW), mm = q.model;
+        M.at(mm, hx + (this.x - hx) * t - cam.x, hy + (this.y + 0.1 - hy) * t - sag - cam.y, hz + (this.z - hz) * t - cam.z);
+        M.grow(mm, 0.025, 0.025, 0.025);
+        q.mesh = cubeMesh(renderer, 'fline', 16, T('obsidian'));
+      }
+    }
+  }
+
   // --------------------------------------------------------- dropped item ---
   class Drop {
     constructor(stack, x, y, z, vx, vy, vz, delay) {
@@ -896,7 +1004,7 @@
 
   // -------------------------------------------------------------- manager ---
   CC.Entities = class {
-    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.orbs = []; this.primed = []; this.out = []; this.spawnT = 2; }
+    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.orbs = []; this.primed = []; this.bobbers = []; this.out = []; this.spawnT = 2; }
 
     update(ctx, dt, radius) {
       const p = ctx.player, r2 = radius * radius;
@@ -910,6 +1018,7 @@
       this.parts = this.parts.filter(q => q.update(ctx, dt));
       this.orbs = this.orbs.filter(o => !near(o) || o.update(ctx, dt));
       this.primed = this.primed.filter(t => t.update(ctx, dt));
+      this.bobbers = this.bobbers.filter(b => b.update(ctx, dt));
       if ((this.spawnT -= dt) <= 0) { this.spawnT = 1; this.spawn(ctx, radius); }
     }
 
@@ -918,12 +1027,13 @@
       this.drops.push(new Drop(stack, x, y, z, vx, vy, vz, delay));
     }
     addMob(type, x, y, z) { const m = new Mob(type, x, y, z); (this.updating ? this.born : this.mobs).push(m); return m; }
-    addArrow(x, y, z, vx, vy, vz, shooter, crit, fire) { this.arrows.push(new Arrow(x, y, z, vx, vy, vz, shooter, crit, fire)); }
+    addArrow(x, y, z, vx, vy, vz, shooter, crit, fire) { const a = new Arrow(x, y, z, vx, vy, vz, shooter, crit, fire); this.arrows.push(a); return a; }
     // Drop experience as a few orbs (bigger amounts make bigger orbs).
     addXp(x, y, z, amount) {
       for (const v of [11, 7, 3, 1]) while (amount >= v && this.orbs.length < 200) { this.orbs.push(new Orb(x, y, z, v)); amount -= v; }
     }
     addPrimed(x, y, z, fuse) { this.primed.push(new Primed(x, y, z, fuse)); }
+    addBobber(owner, x, y, z, vx, vy, vz) { const b = new Bobber(owner, x, y, z, vx, vy, vz); this.bobbers.push(b); return b; }
     particles(tile, x, y, z, n, spread, size) {
       for (let i = 0; i < n && this.parts.length < 400; i++) this.parts.push(new Particle(tile, x, y, z, spread || 1, size));
     }
@@ -958,7 +1068,7 @@
           for (let yy = H - 2; yy > CC.SEA; yy--) {
             const id = w.get(s[0], yy, s[1]);
             if (id === B.GRASS || id === B.SNOW || id === B.SAND) { y = yy; ground = id; break; }
-            if (CC.SOLID[id] && !CC.LEAF[id] && id !== B.LOG && id !== B.PALE_LOG) break;
+            if (CC.SOLID[id] && !CC.LEAF[id] && !CC.LOGS[id]) break;
           }
           gen.column(s[0], s[1]);
           const biome = gen.biome;
@@ -1007,8 +1117,11 @@
     // Nether spawning: Ashen Shamblers wander in groups anywhere; Cinders appear inside fortresses.
     spawnNether(ctx, radius) {
       const w = ctx.world, p = ctx.player, gen = w.gen;
-      let ashen = 0, cinders = 0;
-      for (const m of this.mobs) { if (m.type === 'ashen') ashen++; if (m.type === 'cinder') cinders++; }
+      let ashen = 0, cinders = 0, ashbones = 0, weepers = 0, blobs = 0;
+      for (const m of this.mobs) {
+        if (m.type === 'ashen') ashen++; if (m.type === 'cinder') cinders++; if (m.type === 'ashbone') ashbones++;
+        if (m.type === 'weeper') weepers++; if (m.type === 'magma') blobs++;
+      }
       const ground = (x, z, yLo, yHi) => {
         for (let tries = 0; tries < 6; tries++) {
           const y = yLo + Math.floor(Math.random() * (yHi - yLo));
@@ -1026,13 +1139,27 @@
           if (y > 0) for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) this.addMob('ashen', x + 0.5 + Math.random() * 2 - 1, y + 0.01, z + 0.5 + Math.random() * 2 - 1);
         }
       }
-      if (ctx.hostileAllowed() && cinders < 6 && Math.random() < 0.35) {
+      if (ctx.hostileAllowed() && weepers < 2 && Math.random() < 0.05) {
+        const a = Math.random() * TAU, d = 28 + Math.random() * 28;
+        const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, y = 40 + Math.random() * 50;
+        if (w.chunk(Math.floor(x) >> 4, Math.floor(z) >> 4) && !CC.bodyHits(w, x, y - 2, z, 3, 8) && !CC.Fortresses.inside(gen, x, y, z)) this.addMob('weeper', x, y, z);
+      }
+      if (ctx.hostileAllowed() && blobs < 4 && Math.random() < 0.08) {
+        const a = Math.random() * TAU, d = 20 + Math.random() * Math.min(30, radius - 20);
+        const x = Math.floor(p.x + Math.cos(a) * d), z = Math.floor(p.z + Math.sin(a) * d);
+        if (w.chunk(x >> 4, z >> 4)) {
+          const y = ground(x, z, Math.max(CC.NETHER_LAVA + 1, Math.floor(p.y) - 16), Math.min(120, Math.floor(p.y) + 16));
+          if (y > 0) this.addMob('magma', x + 0.5, y + 0.01, z + 0.5).setSize([1, 2, 4][Math.floor(Math.random() * 3)]);
+        }
+      }
+      if (ctx.hostileAllowed() && (cinders < 6 || ashbones < 5) && Math.random() < 0.35) {
         for (const f of CC.Fortresses.near(gen, p.x, p.z, 48)) {
           const box = f.boxes[Math.floor(Math.random() * f.boxes.length)];
           const x = box[0] + Math.floor(Math.random() * (box[2] - box[0])), z = box[1] + Math.floor(Math.random() * (box[3] - box[1]));
           if (!w.chunk(x >> 4, z >> 4) || Math.hypot(x - p.x, z - p.z) < 12) continue;
           if (!CC.SOLID[w.get(x, f.y, z)] || CC.SOLID[w.get(x, f.y + 1, z)] || CC.SOLID[w.get(x, f.y + 2, z)]) continue;
-          this.addMob('cinder', x + 0.5, f.y + 1.5, z + 0.5);
+          if (ashbones < 5 && (Math.random() < 0.6 || cinders >= 6)) this.addMob('ashbone', x + 0.5, f.y + 1.01, z + 0.5);
+          else if (cinders < 6) this.addMob('cinder', x + 0.5, f.y + 1.5, z + 0.5);
           break;
         }
       }
@@ -1052,8 +1179,8 @@
     draws(cam, renderer, radius) {
       const out = this.out || (this.out = []), r2 = radius * radius;
       out.length = 0; used = 0;
-      for (let k = 0; k < 6; k++) {
-        const list = k === 0 ? this.mobs : k === 1 ? this.drops : k === 2 ? this.arrows : k === 3 ? this.parts : k === 4 ? this.orbs : this.primed;
+      for (let k = 0; k < 7; k++) {
+        const list = k === 0 ? this.mobs : k === 1 ? this.drops : k === 2 ? this.arrows : k === 3 ? this.parts : k === 4 ? this.orbs : k === 5 ? this.primed : this.bobbers;
         for (let i = 0; i < list.length; i++) { const e = list[i]; if ((e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < r2) e.draws(cam, renderer, out); }
       }
       return out;

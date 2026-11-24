@@ -56,9 +56,10 @@
 
   // Vertex layout (see the shader in renderer.js):
   //   a: x(9 bits) y(12) z(9) in 1/16 blocks, face shade(2)
-  //   b: u(5) v(5) texture layer(8) sky light(6) lamp light(6) ambient occlusion(2)
+  //   b: u(5) v(5) texture layer(10) sky light(5) lamp light(5) ambient occlusion(2)
+  //   (light comes in as 0-60 and is stored at half precision: 0-30)
   CC.packA = (x, y, z, shade) => x | (y << 9) | (z << 21) | (shade << 30);
-  CC.packB = (u, v, layer, sky, blk, ao) => u | (v << 5) | (layer << 10) | (sky << 18) | (blk << 24) | (ao << 30);
+  CC.packB = (u, v, layer, sky, blk, ao) => (u | (v << 5) | (layer << 10) | ((sky >> 1) << 20) | ((blk >> 1) << 25) | (ao << 30)) >>> 0;
 
   function flood(L, head, tail, topLayer) {
     while (head !== tail) {
@@ -194,26 +195,36 @@
               continue;
             }
 
-            if (shape === 4) {                  // custom boxes: doors, beds, ladders, wall torches
+            if (shape >= 4) {                   // boxes: slabs, stairs, fences, doors, beds, ladders, wall torches...
               const clear = BLEND[id];                      // see-through boxes (portals) go in the transparent pass
-              if (clear ? tn + 48 > tb.length : on + 48 > ob.length) { if (clear) tb = grow(tb); else ob = grow(ob); }
+              const ci = i;
+              const boxes = CC.shapeBoxes(id, (dx, dz) => R[ci + dx + dz * W]), uv = CC.BOXUV[id];
+              const need = boxes.length * 48;
+              if (clear) { while (tn + need > tb.length) tb = grow(tb); } else { while (on + need > ob.length) ob = grow(ob); }
               const buf = clear ? tb : ob;
               let n = clear ? tn : on;
-              const bx = CC.BOX[id], uv = CC.BOXUV[id];
-              const s = SKY[i] * 4, l = Math.max(BLK[i], EMIT[id]) * 4;
-              for (let f = 0; f < 6; f++) {
-                const tex = TEXF[id * 6 + f];
-                if (clear && R[i + nOff[f]] === id) continue;   // no inner faces between portal panes
-                for (let k = 0; k < 4; k++) {
-                  const j = f * 4 + k;
-                  const px = cX[j] ? bx[3] : bx[0], py = cY[j] ? bx[4] : bx[1], pz = cZ[j] ? bx[5] : bx[2];
-                  let u, v;
-                  if (uv) { u = cU[j] ? uv[2] : uv[0]; v = f === 2 || f === 3 ? (cV[j] ? uv[1] + 2 : uv[1]) : (cV[j] ? uv[3] : uv[1]); }
-                  else if (f < 2) { u = pz; v = 16 - py; }
-                  else if (f < 4) { u = px; v = pz; }
-                  else { u = px; v = 16 - py; }
-                  buf[n++] = CC.packA(x * 16 + px, y * 16 + py, z * 16 + pz, FACES[f].shade);
-                  buf[n++] = CC.packB(u, v, tex, s, l, 3);
+              const own = Math.max(BLK[i], EMIT[id]);
+              for (const bx of boxes) {
+                for (let f = 0; f < 6; f++) {
+                  const nb = i + nOff[f], nid = R[nb];
+                  // A face flush with the cell edge is hidden by a solid neighbour (or by the next portal pane).
+                  const atEdge = f === 0 ? bx[3] === 16 : f === 1 ? bx[0] === 0 : f === 2 ? bx[4] === 16 : f === 3 ? bx[1] === 0 : f === 4 ? bx[5] === 16 : bx[2] === 0;
+                  if (atEdge && (OPAQUE[nid] || (clear && nid === id))) continue;
+                  // Light the face from the space it looks into (so a slab's top is as bright as the air above it).
+                  const lit = OPAQUE[nid] ? i : nb;
+                  const s = Math.max(SKY[lit], SKY[i]) * 4, l = Math.max(BLK[lit], own) * 4;
+                  const tex = TEXF[id * 6 + f];
+                  for (let k = 0; k < 4; k++) {
+                    const j = f * 4 + k;
+                    const px = cX[j] ? bx[3] : bx[0], py = cY[j] ? bx[4] : bx[1], pz = cZ[j] ? bx[5] : bx[2];
+                    let u, v;
+                    if (uv) { u = cU[j] ? uv[2] : uv[0]; v = f === 2 || f === 3 ? (cV[j] ? uv[1] + 2 : uv[1]) : (cV[j] ? uv[3] : uv[1]); }
+                    else if (f < 2) { u = pz; v = 16 - py; }
+                    else if (f < 4) { u = px; v = pz; }
+                    else { u = px; v = 16 - py; }
+                    buf[n++] = CC.packA(x * 16 + px, y * 16 + py, z * 16 + pz, FACES[f].shade);
+                    buf[n++] = CC.packB(u, v, tex, s, l, 3);
+                  }
                 }
               }
               if (clear) tn = n; else on = n;
