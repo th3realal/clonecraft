@@ -15,7 +15,7 @@
     efficiency: { name: 'Efficiency', max: 5, on: ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'], weight: 10 },
     fortune: { name: 'Fortune', max: 3, on: ['pickaxe', 'shovel', 'axe'], weight: 2, not: 'silk_touch' },
     silk_touch: { name: 'Silk Touch', max: 1, on: ['pickaxe', 'shovel', 'axe'], weight: 1, not: 'fortune' },
-    unbreaking: { name: 'Unbreaking', max: 3, on: ['sword', 'axe', 'pickaxe', 'shovel', 'hoe', 'bow', 'rod', 'shears', 'shield', 'igniter', 'armor'], weight: 5 },
+    unbreaking: { name: 'Unbreaking', max: 3, on: ['sword', 'axe', 'pickaxe', 'shovel', 'hoe', 'bow', 'rod', 'shears', 'shield', 'igniter', 'armor', 'elytra'], weight: 5 },
     protection: { name: 'Protection', max: 4, on: ['armor'], weight: 10, not: 'fire_protection' },
     fire_protection: { name: 'Fire Protection', max: 4, on: ['armor'], weight: 5, not: 'protection' },
     feather_falling: { name: 'Feather Falling', max: 4, on: ['boots'], weight: 5 },
@@ -33,6 +33,7 @@
   // What kind of thing is this, for enchanting? (null = can't be enchanted)
   function kindsOf(id) {
     const a = CC.armorOf(id);
+    if (a && a.mat === 'elytra') return ['elytra'];               // wings only take Unbreaking
     if (a) return ['armor', ['helmet', 'chest', 'legs', 'boots'][a.slot]];
     const t = CC.toolOf(id);
     return t ? [t.kind] : null;

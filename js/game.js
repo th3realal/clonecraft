@@ -39,6 +39,11 @@
   let portals = { overworld: [], nether: [] };                 // known portal spots, so trips link up
   let portalTime = 0, portalCool = 0, fireTimer = 0, spawnerTimer = 0, fireHurtT = 0;
   let villagesDone = new Set();
+  // The End: how often the Wyrm has died, whether its crystals were set out, the gateways it left
+  // (and where each leads), and a respawn ritual in progress.
+  const freshEnd = () => ({ killed: 0, crystals: false, gateways: 0, links: [] });
+  let endState = freshEnd(), ritual = null;
+  let levitate = 0, boostT = 0, glideT = 0, pearlCD = 0, gateCool = 0, prevJump = false, stareT = 0, endTimer = 0;
      // villages whose settlers have already moved in
   let bobPhase = 0, bobAmount = 0, swing = 0, openSky = 1, menuFrame = 0;
   let debugOn = false, debugTimer = 0, fps = 0, frames = 0, last = 0;
@@ -202,7 +207,7 @@
     if (state === 'inventory' && s !== 'inventory') ui.close();
     state = s;
     submenu = null; rebinding = null;
-    showOnly({ title: 'title', loading: 'loading', paused: 'pause', inventory: 'inventory', dead: 'dead' }[s]);
+    showOnly({ title: 'title', loading: 'loading', paused: 'pause', inventory: 'inventory', dead: 'dead', credits: 'credits' }[s]);
     $('hud').classList.toggle('hidden', s === 'title' || s === 'loading');
     $('crosshair').classList.toggle('hidden', s !== 'playing');
     if (s !== 'playing') { mouseL = mouseR = false; attackQueued = false; for (const k in keys) keys[k] = false; }
@@ -323,8 +328,8 @@
     { id: 'kill', name: 'Night Watch', text: 'Defeat a monster', icon: 287 },
     { id: 'slayer', name: 'Monster Slayer', text: 'Defeat 10 monsters', icon: 299, goal: s => s.kills / 10 },
     { id: 'night', name: 'Survivor', text: 'Make it through a night in Survival', icon: B.CLOTH_BLACK },
-    { id: 'cave', name: 'Spelunker', text: 'Go deep underground (below Y 30)', icon: B.MOSSY, check: p => p.y < 30 && !openSky },
-    { id: 'bedrock', name: 'Rock Bottom', text: 'Reach the bottom of the world', icon: B.BEDROCK, check: p => p.y < 4 && p.y > 0 },
+    { id: 'cave', name: 'Spelunker', text: 'Go deep underground (below Y 30)', icon: B.MOSSY, check: p => dim === 'overworld' && p.y < 30 && !openSky },
+    { id: 'bedrock', name: 'Rock Bottom', text: 'Reach the bottom of the world', icon: B.BEDROCK, check: p => dim === 'overworld' && p.y < 4 && p.y > 0 },
     { id: 'swim', name: 'Take a Dip', text: 'Go for a swim', icon: B.WATER, check: p => p.inWater && !p.flying },
     { id: 'biomes', name: 'Explorer', text: 'Visit all 4 biomes', icon: B.SAND, goal: s => s.biomes.length / 4 },
     { id: 'build', name: 'Home Builder', text: 'Place 100 blocks', icon: B.BRICK, goal: s => s.placed / 100 },
@@ -350,6 +355,13 @@
     { id: 'enchant', name: 'Enchanter', text: 'Enchant something at an enchanting table', icon: B.ENCHANT_TABLE },
     { id: 'skull', name: 'Spooky Souvenir', text: 'Collect an Ashbone Skull', icon: I.ASHBONE_SKULL, get: [I.ASHBONE_SKULL] },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
+    { id: 'eye', name: 'Follow the Eye', text: 'Find a stronghold', icon: I.SEEKER_EYE },
+    { id: 'end', name: 'Beyond the Edge', text: 'Enter the End', icon: B.VOID_STONE },
+    { id: 'wyrm', name: 'Silence the Wyrm', text: 'Defeat the Void Wyrm', icon: B.VOID_PORTAL },
+    { id: 'egg', name: 'Heirloom', text: 'Hold the Wyrm Egg', icon: B.WYRM_EGG, get: [B.WYRM_EGG] },
+    { id: 'city', name: 'Violet Skyline', text: 'Find an end city', icon: B.VIOLITE },
+    { id: 'elytra', name: 'Borrowed Wings', text: 'Find an Elytra', icon: I.ELYTRA, get: [I.ELYTRA] },
+    { id: 'glide', name: 'Wind Rider', text: 'Glide with an Elytra', icon: I.FIREWORK },
   ];
   const freshStats = () => ({ walked: 0, placed: 0, crafted: 0, kills: 0, biomes: [], meats: [], night: false, diedTonight: false });
   let done = {};                                                  // achievement id -> true
@@ -412,10 +424,10 @@
     let n = st.count;
     const mx = CC.maxStack(st.id), dmg = st.dmg || 0;
     for (const s of inv.slots) {
-      if (n > 0 && s && !st.ench && !s.ench && s.id === st.id && (s.dmg || 0) === dmg && s.count < mx) { const k = Math.min(n, mx - s.count); s.count += k; n -= k; }
+      if (n > 0 && s && !st.ench && !s.ench && !st.box && !s.box && s.id === st.id && (s.dmg || 0) === dmg && s.count < mx) { const k = Math.min(n, mx - s.count); s.count += k; n -= k; }
     }
     for (let i = 0; i < 36 && n > 0; i++) {
-      if (!inv.slots[i]) { const k = Math.min(n, mx); inv.slots[i] = st.ench ? { id: st.id, count: k, dmg, ench: st.ench } : { id: st.id, count: k, dmg }; n -= k; }
+      if (!inv.slots[i]) { const k = Math.min(n, mx); inv.slots[i] = Object.assign({ id: st.id, count: k, dmg }, st.ench ? { ench: st.ench } : {}, st.box ? { box: st.box } : {}); n -= k; }
     }
     hudDirty = true;
     return n;
@@ -424,7 +436,7 @@
   function throwStack(st) {
     if (!st || !player) return;
     const f = player.forward();
-    ents.addDrop(Object.assign({ id: st.id, count: st.count, dmg: st.dmg || 0 }, st.ench ? { ench: st.ench } : {}), player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 1.5);
+    ents.addDrop(Object.assign({ id: st.id, count: st.count, dmg: st.dmg || 0 }, st.ench ? { ench: st.ench } : {}, st.box ? { box: st.box } : {}), player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 1.5);
   }
   function held() { return inv.slots[inv.sel]; }
 
@@ -458,7 +470,7 @@
     const n = Math.max(1, Math.floor(damage / 4));
     inv.armor.forEach((s, i) => {
       const a = s && CC.armorOf(s.id);
-      if (!a) return;
+      if (!a || a.mat === 'elytra') return;                      // wings wear out from flying, not from blows
       if (CC.enchLevel(s, 'unbreaking') && Math.random() > 0.6 + 0.4 / (CC.enchLevel(s, 'unbreaking') + 1)) return;
       s.dmg = (s.dmg || 0) + n;
       if (s.dmg >= a.dur) { inv.armor[i] = null; CC.sound('tool'); toast(CC.itemName(s.id) + ' broke!'); }
@@ -540,6 +552,7 @@
   const CAUSES = {
     fall: 'You fell from a high place', starve: 'You starved to death', drown: 'You drowned',
     void: 'You fell out of the world', lava: 'You tried to swim in lava', fire: 'You burned to death', explosion: 'You blew up', wither: 'You withered away',
+    kinetic: 'You flew into a wall',
   };
   // All damage to the player goes through here. Shields stop hits from the front;
   // armour reduces hits from mobs, arrows, explosions and lava (not falls, hunger or drowning).
@@ -665,19 +678,30 @@
     CC.sound('pop');
     award('eat');
     hudDirty = true;
+    if (s.id === I.SPIRE_FRUIT) {                                  // spire fruit throws you somewhere close by
+      const spot = CC.standSpot(world, player.x, player.y, player.z, 8, 16);
+      if (spot) {
+        ents.particles('spark', player.x, player.y + 1, player.z, 12, 1);
+        player.x = spot[0]; player.y = spot[1]; player.z = spot[2]; player.vx = player.vy = player.vz = 0; player.fallPeak = player.y;
+        CC.sound('teleport');
+      }
+    }
   }
 
   // -------------------------------------------------------------- saving ---
   // Saving. The small stuff (player, inventory, mobs, chests) is written every time.
   // Block edits are stored one chunk per entry, and only chunks that changed since the
   // last save are rewritten, so saving stays fast however much you have built.
-  const CHUNK_PREFIX = SAVE_KEY + '.c.', NETHER_PREFIX = SAVE_KEY + '.n.';
+  const CHUNK_PREFIX = SAVE_KEY + '.c.', NETHER_PREFIX = SAVE_KEY + '.n.', END_PREFIX = SAVE_KEY + '.e.';
+  // Stacks are saved as [id, count, dmg, enchantments?, shell box contents?].
+  const stackArr = s => s ? [s.id, s.count, s.dmg || 0].concat(s.ench || s.box ? [s.ench || 0] : [], s.box ? [s.box] : []) : 0;
+  const stackOf = s => s ? Object.assign({ id: s[0], count: s[1], dmg: s[2] || 0 }, s[3] ? { ench: s[3] } : {}, s[4] ? { box: s[4] } : {}) : null;
   function savedChunkKeys(prefix) {
     const keys = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && (prefix ? k.startsWith(prefix) : k.startsWith(CHUNK_PREFIX) || k.startsWith(NETHER_PREFIX))) keys.push(k);
+        if (k && (prefix ? k.startsWith(prefix) : k.startsWith(CHUNK_PREFIX) || k.startsWith(NETHER_PREFIX) || k.startsWith(END_PREFIX))) keys.push(k);
       }
     } catch (e) { /* storage unavailable */ }
     return keys;
@@ -688,16 +712,18 @@
     let ok = writeJSON(SAVE_KEY, {
       v: 3, seedText, seed: world.seed, mode, time, spawn, worldSpawn, burning, sel: inv.sel,
       player: { enchSeed: p.enchSeed || 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health, food: p.food, sat: p.sat, exh: p.exh, air: p.air, level: p.level, xp: p.xp },
-      armor: inv.armor.map(s => s ? [s.id, s.count, s.dmg || 0].concat(s.ench ? [s.ench] : []) : 0),
+      armor: inv.armor.map(stackArr),
       dead: state === 'dead' ? deathMsg : null,
-      inv: inv.slots.map(s => s ? [s.id, s.count, s.dmg || 0].concat(s.ench ? [s.ench] : []) : 0),
+      inv: inv.slots.map(stackArr),
       dim, portals,
       tiles: [...dims.overworld.tiles], entities: dims.overworld.ents.save(),
       netherTiles: [...dims.nether.tiles], netherEntities: dims.nether.ents.save(),
+      endTiles: [...dims.end.tiles], endEntities: dims.end.ents.save(), endState,
+      spawned: { overworld: [...dims.overworld.world.spawned], nether: [...dims.nether.world.spawned], end: [...dims.end.world.spawned] },
       villages: [...villagesDone], done, stats,
       maps: maps.map(m => ({ x: m.x, z: m.z, dim: m.dim, ids: toB64(m.ids), hs: toB64(m.hs) })),
     });
-    for (const [d, prefix] of [['overworld', CHUNK_PREFIX], ['nether', NETHER_PREFIX]]) {
+    for (const [d, prefix] of [['overworld', CHUNK_PREFIX], ['nether', NETHER_PREFIX], ['end', END_PREFIX]]) {
       const w = dims[d].world;
       for (const key of w.dirtyEdits) {
         const a = [];
@@ -719,13 +745,14 @@
     await nextTick();
     if (world) world.dispose(renderer);
 
-    let seed, edits = new Map(), netherEdits = new Map();
+    let seed, edits = new Map(), netherEdits = new Map(), endEdits = new Map();
     if (saved) {
       seed = saved.seed; seedText = saved.seedText; mode = saved.mode;
       const load = (into, key, a) => { const m = new Map(); for (let i = 0; i < a.length; i += 2) m.set(a[i], a[i + 1]); into.set(Number(key), m); };
       for (const key in saved.edits || {}) load(edits, key, saved.edits[key]);                // older saves kept every edit in one entry
       for (const k of savedChunkKeys(CHUNK_PREFIX)) { const a = readJSON(k); if (a) load(edits, k.slice(CHUNK_PREFIX.length), a); }
       for (const k of savedChunkKeys(NETHER_PREFIX)) { const a = readJSON(k); if (a) load(netherEdits, k.slice(NETHER_PREFIX.length), a); }
+      for (const k of savedChunkKeys(END_PREFIX)) { const a = readJSON(k); if (a) load(endEdits, k.slice(END_PREFIX.length), a); }
     } else {
       seedText = seedInput.trim() || String((Math.random() * 1e9) | 0);
       seed = /^-?\d+$/.test(seedText) ? Number(seedText) | 0 : CC.hashString(seedText) | 0;
@@ -736,11 +763,15 @@
     dims = {
       overworld: { world: new CC.World(seed, edits), ents: new CC.Entities(), tiles: new Map(saved && saved.tiles || []) },
       nether: { world: new CC.World(seed, netherEdits, 'nether'), ents: new CC.Entities(), tiles: new Map(saved && saved.netherTiles || []) },
+      end: { world: new CC.World(seed, endEdits, 'end'), ents: new CC.Entities(), tiles: new Map(saved && saved.endTiles || []) },
     };
+    for (const d in dims) dims[d].world.spawned = new Set(saved && saved.spawned && saved.spawned[d] || []);
+    endState = Object.assign(freshEnd(), saved && saved.endState);
+    ritual = null; levitate = 0; boostT = 0; glideT = 0; gateCool = 0;
     if (saved && saved.edits) for (const key of edits.keys()) dims.overworld.world.dirtyEdits.add(key);   // move an older save to the new layout
-    if (saved) { dims.overworld.ents.load(saved.entities); dims.nether.ents.load(saved.netherEntities); }
+    if (saved) { dims.overworld.ents.load(saved.entities); dims.nether.ents.load(saved.netherEntities); dims.end.ents.load(saved.endEntities); }
     dim = (saved && saved.dim) || 'overworld';
-    portals = (saved && saved.portals) || { overworld: [], nether: [] };
+    portals = Object.assign({ overworld: [], nether: [], end: [] }, saved && saved.portals);
     portalTime = 0; portalCool = 0;
     ({ world, ents, tiles } = dims[dim]);
     player = new CC.Player(world);
@@ -758,7 +789,6 @@
       Object.assign(player, saved.player);
       spawn = saved.spawn;
       worldSpawn = saved.worldSpawn || saved.spawn;
-      const stackOf = s => s ? Object.assign({ id: s[0], count: s[1], dmg: s[2] || 0 }, s[3] ? { ench: s[3] } : {}) : null;
       (saved.armor || []).forEach((s, i) => { inv.armor[i] = stackOf(s); });
       time = saved.time;
       saved.inv.forEach((s, i) => { inv.slots[i] = stackOf(s); });
@@ -847,6 +877,10 @@
     if (!CC.FALLS[id]) return;
     let ny = y;
     while (ny > 1 && CC.REPLACEABLE[world.get(x, ny - 1, z)]) ny--;
+    if (id === B.WYRM_EGG && CC.SHAPE[world.get(x, ny - 1, z)] === 3) {   // dropping onto a torch knocks the egg loose
+      world.set(x, y, z, B.AIR); dropAt({ id, count: 1, dmg: 0 }, x, ny, z); afterRemove(x, y, z);
+      return;
+    }
     if (ny === y) return;
     world.set(x, y, z, B.AIR);
     world.set(x, ny, z, id);
@@ -1037,13 +1071,18 @@
 
   function breakBlock(t) {
     if (t.y === 0 || (mode === 'survival' && CC.HARD[t.id] === Infinity)) return;
+    if (t.id === B.WYRM_EGG && mode === 'survival') { eggHop(t.x, t.y, t.z); return; }   // the egg won't be dug up: it hops away
     const s = held();
     world.set(t.x, t.y, t.z, B.AIR);
     CC.sound('dig');
     ents.particles(CC.TEXF[t.id * 6 + 2], t.x + 0.5, t.y + 0.5, t.z + 0.5, 10, 1.6, 2.4);
     swing = 1;
-    const key = tileKey(t.x, t.y, t.z), tile = tiles.get(key) || (CC.INTERACT[t.id] === 'chest' ? lootChest(key) : null);
-    if (tile) {                                                    // furnace / chest contents spill out
+    const key = tileKey(t.x, t.y, t.z), tile = standTile(key, t.id) || (CC.INTERACT[t.id] === 'chest' ? lootChest(key) : null);
+    if (t.id === B.SHELL_BOX) {                                    // a shell box keeps what's inside it
+      tiles.delete(key);
+      const full = tile && tile.slots.some(x => x);
+      if (mode === 'survival' || full) dropAt(Object.assign({ id: B.SHELL_BOX, count: 1, dmg: 0 }, full ? { box: tile.slots } : {}), t.x, t.y, t.z);
+    } else if (tile) {                                             // furnace / chest contents spill out
       for (const st of tile.slots) if (st) dropAt(st, t.x, t.y, t.z);
       tiles.delete(key);
     }
@@ -1064,7 +1103,49 @@
       if (CC.HARD[t.id] > 0) wearTool(s && CC.toolOf(s.id) && CC.toolOf(s.id).kind === 'sword' ? 2 : 1);
       player.exh += 0.005;
     }
+    if (t.id === B.INFESTED_BRICK && settings.difficulty !== 'peaceful') ents.addMob('stonemite', t.x + 0.5, t.y, t.z + 0.5);
+    if (t.id === B.SPIRE_STEM || t.id === B.SPIRE_FLOWER) spireCollapse(t.x, t.y, t.z);
     afterRemove(t.x, t.y, t.z);
+  }
+
+  // A spire plant that has lost its footing on void stone comes down, dropping fruit.
+  function spireCollapse(x, y, z) {
+    for (const [dx, dy, dz] of SIX) {
+      const seen = new Map(), todo = [[x + dx, y + dy, z + dz]];
+      let rooted = false;
+      while (todo.length && seen.size < 400) {
+        const [cx, cy, cz] = todo.pop(), k = cx + ',' + cy + ',' + cz, id = world.get(cx, cy, cz);
+        if (seen.has(k) || (id !== B.SPIRE_STEM && id !== B.SPIRE_FLOWER)) continue;
+        seen.set(k, [cx, cy, cz, id]);
+        if (world.get(cx, cy - 1, cz) === B.VOID_STONE) { rooted = true; break; }
+        for (const [ex, ey, ez] of SIX) todo.push([cx + ex, cy + ey, cz + ez]);
+      }
+      if (rooted) continue;
+      for (const [cx, cy, cz, id] of seen.values()) {
+        world.set(cx, cy, cz, B.AIR);
+        ents.particles(CC.TEXF[id * 6 + 2], cx + 0.5, cy + 0.5, cz + 0.5, 3, 1);
+        if (mode === 'survival') {
+          if (id === B.SPIRE_FLOWER) dropAt({ id, count: 1, dmg: 0 }, cx, cy, cz);
+          else if (Math.random() < 0.5) dropAt({ id: I.SPIRE_FRUIT, count: 1, dmg: 0 }, cx, cy, cz);
+        }
+      }
+    }
+  }
+
+  // The Wyrm Egg jumps away when it's hit or touched.
+  function eggHop(x, y, z) {
+    for (let k = 0; k < 60; k++) {
+      const nx = x + Math.floor(Math.random() * 31) - 15, nz = z + Math.floor(Math.random() * 31) - 15, ny = y + Math.floor(Math.random() * 15) - 7;
+      if (ny < 2 || world.get(nx, ny, nz) !== B.AIR || !world.chunk(nx >> 4, nz >> 4)) continue;
+      let gy = ny;
+      while (gy > 1 && CC.REPLACEABLE[world.get(nx, gy - 1, nz)] && ny - gy < 16) gy--;
+      if (gy <= 1 || ny - gy >= 16) continue;                      // never over the void
+      world.set(x, y, z, B.AIR); world.set(nx, ny, nz, B.WYRM_EGG);
+      ents.particles('spark', x + 0.5, y + 0.5, z + 0.5, 14, 1.2); ents.particles('spark', nx + 0.5, ny + 0.5, nz + 0.5, 8, 1);
+      CC.sound('teleport', 0.6);
+      afterRemove(x, y, z); settle(nx, ny, nz);
+      return;
+    }
   }
 
   // Can this plant grow here? Sugar cane needs water beside it; dead bushes like sand.
@@ -1127,6 +1208,9 @@
     } else if (id === B.VINES) {
       if (!side) return;
       id = B.VINES + CC.dirIndex(t.nx, t.nz);
+    } else if (id === B.VOID_FRAME) {                            // frames face you
+      const f = player.forward();
+      id = B.VOID_FRAME + CC.dirIndex(-f[0], -f[2]);
     } else if (id === B.LILY_PAD) {
       return;                                                    // lily pads go on water (see useItem)
     } else if (id === B.LADDER) {
@@ -1149,6 +1233,7 @@
     }
     world.set(x, y, z, id);
     if (second) world.set(second[0], second[1], second[2], second[3]);
+    if (id === B.SHELL_BOX && item.box) tiles.set(tileKey(x, y, z), { type: 'chest', slots: item.box.map(s => s && Object.assign({}, s)) });
     CC.sound('place');
     swing = 1;
     stats.placed++;
@@ -1162,6 +1247,10 @@
     if (isLiquid(id)) liquidContact(x, y, z);
   }
 
+  // A wing stand holds its Elytra as a one-slot tile; one built with a city holds a new one.
+  function standTile(key, id) {
+    return tiles.get(key) || (id === B.ELYTRA_STAND ? { type: 'stand', slots: [{ id: I.ELYTRA, count: 1, dmg: 0 }] } : null);
+  }
   // A chest in a dungeon, temple or mineshaft gets its loot the first time it's opened or broken.
   function lootChest(key) {
     const table = world.loot.get(key);
@@ -1183,6 +1272,22 @@
       openInventory('enchant', { type: 'enchant', shelves: Math.min(15, shelves) });
       return;
     }
+    if (kind === 'stand') {                                      // take the Elytra off its stand (or hang one back up)
+      const s = held(), key = tileKey(t.x, t.y, t.z);
+      if (t.id === B.ELYTRA_STAND) {
+        const e = standTile(key, t.id).slots[0];                 // the one hanging here, as worn as it was
+        tiles.delete(key);
+        world.set(t.x, t.y, t.z, B.STAND);
+        if (give(e)) dropAt(e, t.x, t.y + 1, t.z);
+        CC.sound('pop'); checkAchievements(true);
+      } else if (s && s.id === I.ELYTRA) {
+        world.set(t.x, t.y, t.z, B.ELYTRA_STAND);
+        tiles.set(key, { type: 'stand', slots: [s] });
+        inv.slots[inv.sel] = null; CC.sound('place'); hudDirty = true;
+      }
+      return;
+    }
+    if (kind === 'egg') { eggHop(t.x, t.y, t.z); return; }
     if (kind === 'gate') { world.set(t.x, t.y, t.z, t.id ^ 1); CC.sound('place'); return; }   // swing it open or shut
     if (kind === 'door') {                                       // swing both halves open or shut
       const other = t.y + (CC.doorInfo(t.id).top ? -1 : 1), flip = id => B.DOOR + ((id - B.DOOR) ^ 2);
@@ -1191,7 +1296,7 @@
       CC.sound('place');
       return;
     }
-    if (kind === 'bed' && dim === 'nether') {                     // beds don't work down here...
+    if (kind === 'bed' && dim !== 'overworld') {                  // beds don't work down here (or out there)...
       const bi = CC.bedInfo(t.id), d = CC.DIRS[bi.facing], k = bi.head ? -1 : 1;
       world.set(t.x, t.y, t.z, B.AIR);
       if (CC.BASE[world.get(t.x + d[0] * k, t.y, t.z + d[2] * k)] === B.BED) world.set(t.x + d[0] * k, t.y, t.z + d[2] * k, B.AIR);
@@ -1215,6 +1320,7 @@
       tile = kind === 'chest' ? lootChest(key) || { type: 'chest', slots: new Array(27).fill(null) } : { type: 'furnace', slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 };
       tiles.set(key, tile);
     }
+    if (t.id === B.SHELL_BOX) tile.shell = true;
     openInventory(kind, tile);
   }
 
@@ -1332,6 +1438,32 @@
       CC.sound('moan', Math.max(0.2, 1 - l / 48));
     },
     placeFire: (x, y, z) => placeFire(x, y, z),
+    // --- the End
+    setBlock: (x, y, z, id) => { const old = world.get(x, y, z); world.set(x, y, z, id); if (id === B.AIR) afterRemove(x, y, z); else if (CC.FALLS[id]) settle(x, y, z); return old; },
+    levitate: s => { if (mode === 'survival' && state !== 'dead') levitate = Math.max(levitate, s); },
+    mobs: () => ents.mobs,
+    addOther: e => ents.addOther(e),
+    raycastMobs: (x, y, z, dx, dy, dz, t) => ents.raycast(x, y, z, dx, dy, dz, t, m => !m.def.vehicle),
+    endInfo: () => ({ fountainY: world.gen.fountainY || 64 }),
+    pearlLand: (x, y, z, hit, gate) => pearlLand(x, y, z, hit, gate),
+    eyeLanded: e => {                                             // most eyes drop to be picked up again; some shatter
+      if (Math.random() < 0.8) ents.addDrop({ id: I.SEEKER_EYE, count: 1, dmg: 0 }, e.x, e.y, e.z, 0, 0, 0);
+      else { ents.particles('spark', e.x, e.y, e.z, 12, 0.8); CC.sound('pop', 0.6); }
+    },
+    wyrmShot: (m, t) => {                                         // a ball of acid that bursts into a lingering cloud
+      const s = Math.sin(m.yaw), c = Math.cos(m.yaw), sx = m.x - s * 6, sy = m.y + 2, sz = m.z - c * 6;
+      const dx = t.x - sx, dy = t.y + 1 - sy, dz = t.z - sz, l = Math.hypot(dx, dy, dz) || 1, v = 16;
+      ents.addOther(new CC.AcidBall(sx, sy, sz, dx / l * v, dy / l * v, dz / l * v));
+      CC.sound('fizz', Math.max(0.3, 1 - l / 64));
+    },
+    acidCloud: (x, y, z, r, life) => ents.addOther(new CC.AcidCloud(x, y, z, r, life)),
+    wyrmSmash: m => wyrmSmash(m),
+    wyrmHit: (m, t, d) => {
+      hurtPlayer(ctxScale(d), 'mob:' + m.def.name, m.x, m.z, m);
+      const dx = t.x - m.x, dz = t.z - m.z, l = Math.hypot(dx, dz) || 1;
+      player.vx += dx / l * 16; player.vz += dz / l * 16; player.vy = 9; player.knock = 0.6;
+    },
+    wyrmDefeated: m => wyrmDefeated(m),
     breed: (a, b) => {
       a.love = b.love = 0; a.breedCD = b.breedCD = 300;
       const baby = ents.addMob(a.type, (a.x + b.x) / 2, Math.max(a.y, b.y) + 0.1, (a.z + b.z) / 2);
@@ -1464,6 +1596,33 @@
       swing = 1;
       return true;
     }
+    if (s.id === I.VOID_PEARL) {                                  // throw it: you land where it lands
+      if (pearlCD > 0) return true;
+      pearlCD = 1;
+      ents.addOther(new CC.Pearl(player, ex + f[0] * 0.4, ey + f[1] * 0.4, ez + f[2] * 0.4, f[0] * 30 + player.vx * 0.3, f[1] * 30, f[2] * 30 + player.vz * 0.3));
+      if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
+      CC.sound('bow', 0.5); swing = 1; hudDirty = true;
+      return true;
+    }
+    if (s.id === I.SEEKER_EYE) {                                  // it flies off toward the nearest stronghold
+      if (target && target.id >= B.VOID_FRAME && target.id < B.VOID_FRAME + 4) return false;   // (or goes into a frame: see useOnBlock)
+      if (dim !== 'overworld') return false;
+      const sh = CC.Strongholds.nearest(world.gen, player.x, player.z);
+      if (!sh) return false;
+      const dx = sh.portal[0] + 0.5 - player.x, dz = sh.portal[2] + 0.5 - player.z, d = Math.hypot(dx, dz), k = Math.min(12, d) / (d || 1);
+      const ty = d < 12 ? Math.max(sh.portal[1] + 1, player.y - 8) : ey + 8;
+      ents.addOther(new CC.EyeFlight(ex, ey, ez, player.x + dx * k, ty, player.z + dz * k));
+      if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
+      CC.sound('bow', 0.5); swing = 1; hudDirty = true;
+      return true;
+    }
+    if (s.id === I.FIREWORK && player.gliding) {                  // a rocket while gliding: a burst of speed
+      boostT = 1.1 + Math.random() * 0.4;
+      ents.addOther(new CC.Rocket(player.x, player.y + 0.5, player.z, true));
+      if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
+      CC.sound('hiss', 0.5); swing = 1; hudDirty = true;
+      return true;
+    }
     if (s.id === I.EMPTY_MAP) {
       const n = maps.length;
       maps.push(newMap(player.x, player.z));
@@ -1583,7 +1742,7 @@
     if (kind === 'map') {
       const m = maps[s.dmg];
       if (el.width !== 128) el.width = el.height = 128;
-      if (dim === 'nether') {                                     // maps can't make sense of the Nether
+      if (dim !== 'overworld') {                                  // maps can't make sense of the Nether or the End
         const img = g.createImageData(128, 128);
         for (let i = 0; i < 16384; i++) { const v = 150 + Math.random() * 70; img.data[i * 4] = v; img.data[i * 4 + 1] = v * 0.85; img.data[i * 4 + 2] = v * 0.62; img.data[i * 4 + 3] = 255; }
         g.putImageData(img, 0, 0);
@@ -1602,13 +1761,13 @@
       g.fillStyle = '#d8d2c4'; g.beginPath(); g.arc(0, 0, 25, 0, 7); g.fill();
       // Points home (to your spawn point); in the Nether it just spins.
       const vx = spawn.x - player.x, vz = spawn.z - player.z, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
-      const a = dim === 'nether' ? seconds * 7 : Math.atan2(vx * cy - vz * sy, -vx * sy - vz * cy);
+      const a = dim !== 'overworld' ? seconds * 7 : Math.atan2(vx * cy - vz * sy, -vx * sy - vz * cy);
       g.rotate(a);
       g.fillStyle = '#d42828'; g.beginPath(); g.moveTo(0, -22); g.lineTo(4, 0); g.lineTo(-4, 0); g.fill();
       g.fillStyle = '#55575e'; g.beginPath(); g.moveTo(0, 22); g.lineTo(4, 0); g.lineTo(-4, 0); g.fill();
     } else {
       g.fillStyle = '#e2b83c'; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill();
-      const ang = dim === 'nether' ? seconds * 6 : time * Math.PI * 2, day = Math.sin(ang) > -0.1;   // spins in the Nether
+      const ang = dim !== 'overworld' ? seconds * 6 : time * Math.PI * 2, day = Math.sin(ang) > -0.1;   // spins in the Nether and the End
       g.fillStyle = day ? '#4e8ce2' : '#101830'; g.beginPath(); g.arc(0, 0, 25, 0, 7); g.fill();
       g.fillStyle = '#3e7a28'; g.fillRect(-25, 4, 50, 22);
       g.beginPath(); g.arc(0, 0, 25, 0, 7); g.globalCompositeOperation = 'destination-in'; g.fill(); g.globalCompositeOperation = 'source-over';
@@ -1638,6 +1797,24 @@
       if (world.get(x, y, z) !== B.AIR) return true;
       if (lightPortal(x, y, z)) { CC.sound('boom', 0.3); wearTool(1); award('portal'); return true; }
       if (placeFire(x, y, z, true)) { CC.sound('fizz', 0.6); wearTool(1); }
+      return true;
+    }
+    if (s.id === I.SEEKER_EYE && t.id >= B.VOID_FRAME && t.id < B.VOID_FRAME + 4) {   // set an eye into a frame
+      world.set(t.x, t.y, t.z, t.id + 4);
+      spend(); CC.sound('place');
+      ents.particles('spark', t.x + 0.5, t.y + 1, t.z + 0.5, 6, 0.6);
+      checkVoidPortal(t.x, t.y, t.z);
+      return true;
+    }
+    if (s.id === I.VOID_CRYSTAL && (t.id === B.OBSIDIAN || t.id === B.BEDROCK) && t.ny === 1 && world.get(t.x, t.y + 1, t.z) === B.AIR && world.get(t.x, t.y + 2, t.z) === B.AIR) {
+      ents.addMob('vcrystal', t.x + 0.5, t.y + 1, t.z + 0.5);
+      spend(); CC.sound('place');
+      if (dim === 'end') checkRespawn();
+      return true;
+    }
+    if (s.id === I.FIREWORK) {                                    // set one off from the ground
+      ents.addOther(new CC.Rocket(t.hx, t.hy + 0.1, t.hz));
+      spend(); CC.sound('hiss', 0.5);
       return true;
     }
     if (s.id === I.BONE_MEAL) {
@@ -1735,7 +1912,7 @@
     for (const [key, id] of gone) {
       const [bx, by, bz] = key.split(',').map(Number);
       if (world.get(bx, by, bz) !== id) continue;
-      const tile = tiles.get(key);
+      const tile = standTile(key, id);
       if (tile) { for (const st of tile.slots) if (st) dropAt(st, bx, by, bz); tiles.delete(key); }
       world.set(bx, by, bz, B.AIR);
       if (id === B.TNT) { ents.addPrimed(bx + 0.5, by, bz + 0.5, 0.5 + Math.random()); continue; }   // chain reaction
@@ -1803,7 +1980,7 @@
       if (!world.chunk(x >> 4, z >> 4)) continue;
       if (world.get(x, y, z) !== B.FIRE) { world.fires.delete(key); continue; }
       const below = world.get(x, y - 1, z);
-      if (below === B.NETHERRACK) continue;                      // netherrack burns forever
+      if (below === B.NETHERRACK || below === B.BEDROCK) continue;   // netherrack (and bedrock) burn forever
       if (!canBurnAt(x, y, z)) { world.set(x, y, z, B.AIR); continue; }
       f.age = (f.age || 0) + dt;
       if (f.age > (f.life || (f.life = 4 + Math.random() * 8))) { world.set(x, y, z, B.AIR); continue; }
@@ -1938,6 +2115,205 @@
     return [tx, y0, tz, 1];
   }
 
+  // --------------------------------------------------------------- the End ---
+  // Stepping into a Void Portal: from the overworld you arrive on a small obsidian platform
+  // out in the void beside the main island (rebuilt every trip); from the End you go home.
+  const ensureChunk = (x, z) => { if (!world.chunk(x >> 4, z >> 4)) world.generateChunk(x >> 4, z >> 4); };
+  function enterEnd() {
+    switchDim('end');
+    prepareArea(100, 0);
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+      world.set(100 + dx, 48, dz, B.OBSIDIAN);
+      for (let y = 49; y <= 51; y++) world.set(100 + dx, y, dz, B.AIR);
+    }
+    player.x = 100.5; player.y = 49.01; player.z = 0.5; player.yaw = Math.PI / 2; player.pitch = 0;
+    player.vx = player.vy = player.vz = 0; player.fallPeak = player.y; player.gliding = false;
+    lastX = player.x; lastZ = player.z; gateCool = 2;
+    setupEnd();
+    CC.sound('teleport'); award('end'); hudDirty = true;
+    save();
+  }
+  // The first visit sets out the crystals and wakes the Wyrm.
+  function setupEnd() {
+    const gen = world.gen;
+    if (!endState.crystals) {
+      for (const p of gen.pillars) ents.addMob('vcrystal', p.x + 0.5, p.h + 2, p.z + 0.5);
+      endState.crystals = true;
+    }
+    if (!endState.killed && !ents.mobs.some(m => m.type === 'wyrm' && !m.dead)) ents.addMob('wyrm', 0, gen.fountainY + 30, 40);
+  }
+  function leaveEnd() {
+    switchDim('overworld');
+    prepareArea(spawn.x, spawn.z);
+    if (spawn.bed && CC.BASE[world.get(spawn.bed[0], spawn.bed[1], spawn.bed[2])] !== B.BED) { spawn = worldSpawn; toast('Your bed is gone'); }
+    player.x = spawn.x; player.y = spawn.y; player.z = spawn.z;
+    if (CC.bodyHits(world, player.x, player.y, player.z, 0.3, 1.8)) player.y = world.surface(Math.floor(player.x), Math.floor(player.z)) + 1.01;
+    player.vx = player.vy = player.vz = 0; player.fallPeak = player.y; player.gliding = false;
+    lastX = player.x; lastZ = player.z;
+    CC.sound('teleport'); hudDirty = true;
+    save();
+    if (endState.killed && !endState.credits) { endState.credits = true; showCredits(); }   // the first time home after beating the Wyrm
+  }
+  // The closing words and credits roll once; any key or click skips them.
+  function showCredits() {
+    const roll = $('credits-roll');
+    roll.style.animation = 'none'; void roll.offsetHeight; roll.style.animation = '';
+    setState('credits'); unlock();
+  }
+  function endCredits() { if (state === 'credits') resume(); }
+  // Twelve frames, each with an eye, in a ring around a 3x3 hole: the hole becomes a Void Portal.
+  function checkVoidPortal(x, y, z) {
+    const eye = (px, pz) => { const id = world.get(px, y, pz); return id >= B.VOID_FRAME_EYE && id < B.VOID_FRAME_EYE + 4; };
+    for (let cx = x - 4; cx <= x + 4; cx++) for (let cz = z - 4; cz <= z + 4; cz++) {
+      let ok = true;
+      for (let t = -1; t <= 1 && ok; t++) ok = eye(cx + t, cz - 2) && eye(cx + t, cz + 2) && eye(cx - 2, cz + t) && eye(cx + 2, cz + t);
+      if (!ok) continue;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) world.set(cx + dx, y, cz + dz, B.VOID_PORTAL);
+      CC.sound('boom', 0.6); ents.particles('spark', cx + 0.5, y + 1, cz + 0.5, 30, 2);
+      toast('The way to the End is open');
+      return true;
+    }
+    return false;
+  }
+  // A thrown pearl landed: you go with it (and take a little damage). Through a gateway, it takes you along.
+  function pearlLand(x, y, z, hit, gate) {
+    if (state === 'dead' || !player) return;
+    if (gate) { gatewayTravel(Math.floor(x), Math.floor(y), Math.floor(z), true); return; }
+    // Land on the face the pearl hit; if that would put you inside something (a low ceiling,
+    // a wall's edge), try a little higher or lower, then the last open spot along its flight.
+    let tx = x, ty = y - 0.9, tz = z;
+    if (hit) { tx = hit.x + 0.5 + hit.nx * 0.8; ty = hit.y + (hit.ny === 1 ? 1 : hit.ny === -1 ? -1.82 : 0); tz = hit.z + 0.5 + hit.nz * 0.8; }
+    const free = (a, b, c) => !CC.bodyHits(world, a, b, c, 0.3, 1.8);
+    if (!free(tx, ty, tz)) {
+      const steps = [];
+      for (let d = 0.25; d <= 2.5; d += 0.25) steps.push(-d, d);    // nearest first, a little lower before a little higher
+      const tries = steps.map(d => [tx, ty + d, tz]).concat(steps.map(d => [x, y - 0.9 + d, z]));
+      const ok = tries.find(([a, b, c]) => free(a, b, c));
+      if (ok) [tx, ty, tz] = ok; else { tx = x; ty = y - 0.9; tz = z; }
+    }
+    ents.particles('spark', player.x, player.y + 1, player.z, 14, 1);
+    riding = null;
+    player.x = tx; player.y = ty + 0.01; player.z = tz; player.vx = player.vy = player.vz = 0; player.fallPeak = player.y; player.gliding = false;
+    lastX = player.x; lastZ = player.z;
+    ents.particles('spark', tx, ty + 1, tz, 14, 1);
+    CC.sound('teleport');
+    hurtPlayer(5, 'fall');
+    if (Math.random() < 0.05 && settings.difficulty !== 'peaceful') ents.addMob('stonemite', tx, ty + 0.01, tz);
+  }
+  // Gateways: the first trip through one finds an outer island along the same line, 1000-odd
+  // blocks out, and builds a gateway back. After that the two are linked.
+  function gatewayTravel(gx, gy, gz, byPearl) {
+    if (dim !== 'end' || gateCool > 0) return;
+    let link = endState.links.find(l => l[0] === gx && l[1] === gy && l[2] === gz);
+    if (!link) {
+      const main = Math.hypot(gx, gz) < 300, a = Math.atan2(gz, gx);
+      if (main) {
+        let tx = 0, tz = 0, found = false;
+        for (let d = 1000; d < 1800 && !found; d += 8) { tx = Math.round(Math.cos(a) * d); tz = Math.round(Math.sin(a) * d); found = world.gen.island(tx, tz).v > 0.5; }
+        prepareArea(tx, tz);
+        let top = world.surface(tx, tz);
+        if (!found || top < 20) {                                 // nothing out there: make a little island
+          for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) if (dx * dx + dz * dz <= 10) world.set(tx + dx, 60, tz + dz, B.VOID_STONE);
+          top = 60;
+        }
+        const rx = tx, ry = top + 2, rz = tz;                      // the gateway back, on a bedrock post
+        world.set(rx, ry - 1, rz, B.BEDROCK); world.set(rx, ry, rz, B.GATEWAY); world.set(rx, ry + 1, rz, B.BEDROCK);
+        const back = [Math.round(Math.cos(a) * 80), 0, Math.round(Math.sin(a) * 80)];
+        link = [gx, gy, gz, tx + 0.5 + Math.cos(a) * 3, top + 1.01, tz + 0.5 + Math.sin(a) * 3];
+        endState.links.push(link, [rx, ry, rz].concat(back));
+      } else link = [gx, gy, gz, Math.round(Math.cos(a) * 80), 0, Math.round(Math.sin(a) * 80)];
+    }
+    let [, , , x, y, z] = link;
+    prepareArea(x, z);
+    if (!y) {                                                     // back to the main island: land on its ground
+      let r = Math.hypot(x, z);
+      const a = Math.atan2(z, x);
+      for (; r > 20; r -= 4) { const sx = Math.round(Math.cos(a) * r), sz = Math.round(Math.sin(a) * r); ensureChunk(sx, sz); const s = world.surface(sx, sz); if (s > 20) { x = sx + 0.5; z = sz + 0.5; y = s + 1.01; break; } }
+      if (!y) y = world.gen.fountainY + 2;
+    }
+    ents.particles('spark', player.x, player.y + 1, player.z, 20, 1.4);
+    player.x = x; player.y = y; player.z = z; player.vx = player.vy = player.vz = 0; player.fallPeak = player.y; player.gliding = false;
+    lastX = player.x; lastZ = player.z; gateCool = 3;
+    CC.sound('teleport'); hudDirty = true;
+  }
+  // The Wyrm is dead: the fountain fills with a portal home, the egg appears on its spire
+  // (the first time only), and a gateway opens out toward the far islands.
+  function wyrmDefeated(m) {
+    const fy = world.gen.fountainY, first = !endState.killed;
+    endState.killed++;
+    for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) ensureChunk(x, z);
+    ents.addXp(0, fy + 4, 0, first ? 1200 : 300);
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + dz * dz <= 6 && (dx || dz)) world.set(dx, fy + 1, dz, B.VOID_PORTAL);
+    if (first) world.set(0, fy + 5, 0, B.WYRM_EGG);
+    if (endState.gateways < 20) {
+      const a = endState.gateways * Math.PI * 2 / 20 + 0.3, gx = Math.round(Math.cos(a) * 96), gz = Math.round(Math.sin(a) * 96), gy = fy + 12;
+      ensureChunk(gx, gz);
+      world.set(gx, gy - 1, gz, B.BEDROCK); world.set(gx, gy, gz, B.GATEWAY); world.set(gx, gy + 1, gz, B.BEDROCK);
+      endState.gateways++;
+    }
+    ents.particles('spark', m.x, m.y + 2, m.z, 60, 6);
+    CC.sound('boom');
+    award('wyrm');
+    toast('The Void Wyrm has fallen. The way home is open.');
+    save();
+  }
+  // Four crystals on the rim of the exit portal call the Wyrm back.
+  const RIM = [[3, 0], [-3, 0], [0, 3], [0, -3]];
+  function checkRespawn() {
+    if (!endState.killed || ritual || ents.mobs.some(m => m.type === 'wyrm' && !m.dead)) return;
+    const fy = world.gen.fountainY;
+    const on = RIM.map(([x, z]) => ents.mobs.find(c => c.type === 'vcrystal' && !c.dead && Math.abs(c.x - x - 0.5) < 1.2 && Math.abs(c.z - z - 0.5) < 1.2 && Math.abs(c.y - fy - 2) < 1.5));
+    if (on.some(c => !c)) return;
+    ritual = { crystals: on, t: 8 };
+    toast('The crystals are calling something back...');
+  }
+  function tickRitual(dt) {
+    const fy = world.gen.fountainY, mid = { x: 0, y: fy + 3, z: 0, dead: 0 };
+    if (ritual.crystals.some(c => c.dead || !ents.mobs.includes(c))) { ritual = null; return; }
+    for (const c of ritual.crystals) { c.beamTo = mid; c.beamT = 0.5; }
+    if (Math.random() < dt * 6) ents.particles('spark', 0.5, fy + 4 + Math.random() * 6, 0.5, 3, 1.5);
+    if ((ritual.t -= dt) > 0) return;
+    ents.mobs = ents.mobs.filter(m => !ritual.crystals.includes(m));
+    for (const c of ritual.crystals) ents.particles('spark', c.x, c.y + 1, c.z, 20, 2);
+    ritual = null;
+    // the pillars are rebuilt and get fresh crystals, the portal closes, and the Wyrm returns
+    for (const p of world.gen.pillars) {
+      for (let dz = -p.rad - 2; dz <= p.rad + 2; dz += 4) for (let dx = -p.rad - 2; dx <= p.rad + 2; dx += 4) ensureChunk(p.x + dx, p.z + dz);
+      CC.buildEndPillar(p, (x, y, z, id) => { if (world.get(x, y, z) !== id) world.set(x, y, z, id); return 0; });
+      if (!ents.mobs.some(c => c.type === 'vcrystal' && Math.abs(c.x - p.x - 0.5) < 1 && Math.abs(c.z - p.z - 0.5) < 1)) ents.addMob('vcrystal', p.x + 0.5, p.h + 2, p.z + 0.5);
+    }
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (world.get(dx, fy + 1, dz) === B.VOID_PORTAL) world.set(dx, fy + 1, dz, B.AIR);
+    ents.addMob('wyrm', 0, fy + 8, 0);
+    CC.sound('roar'); CC.sound('boom', 0.8);
+  }
+  // The Wyrm ploughs through blocks, except the End's own sturdy ones.
+  const WYRM_PROOF = new Set([B.VOID_STONE, B.OBSIDIAN, B.BEDROCK, B.IRON_BARS, B.VOID_PORTAL, B.GATEWAY, B.FIRE, B.WYRM_EGG, B.WALL_TORCH, B.WALL_TORCH + 1, B.WALL_TORCH + 2, B.WALL_TORCH + 3]);
+  function wyrmSmash(m) {
+    let n = 0;
+    for (let y = Math.floor(m.y); y <= Math.floor(m.y + 3); y++) for (let z = Math.floor(m.z - 3); z <= Math.floor(m.z + 3); z++) for (let x = Math.floor(m.x - 3); x <= Math.floor(m.x + 3); x++) {
+      const id = world.get(x, y, z);
+      if (!id || WYRM_PROOF.has(id) || CC.FLUID[id] || CC.HARD[id] === Infinity || n > 80) continue;
+      world.set(x, y, z, B.AIR); n++;
+      if (n % 6 === 1) ents.particles(CC.TEXF[id * 6 + 2], x + 0.5, y + 0.5, z + 0.5, 3, 1.5);
+    }
+    if (n) CC.sound('dig', 0.7);
+  }
+  // A Voidwalker you look in the eye comes for you.
+  function stareCheck() {
+    if (mode !== 'survival' || state !== 'playing') return;
+    const f = player.forward(), ex = player.x, ey = player.y + player.eye, ez = player.z;
+    for (const m of ents.mobs) {
+      if (m.type !== 'voidwalker' || m.dead || m.revenge) continue;
+      const dx = m.x - ex, dy = m.y + 2.6 - ey, dz = m.z - ez, d = Math.hypot(dx, dy, dz);
+      if (d > 64 || d < 0.5) continue;
+      if ((dx * f[0] + dy * f[1] + dz * f[2]) / d > 1 - 0.025 / d && CC.sees(world, ex, ey, ez, m.x, m.y + 2.6, m.z)) {
+        m.revenge = player; m.aggro = true;
+        CC.sound('scream', Math.max(0.3, 1 - d / 64));
+      }
+    }
+  }
+  const canGlide = () => { const e = inv.armor[1]; return !!e && e.id === I.ELYTRA && (e.dmg || 0) < CC.durOf(I.ELYTRA) - 1; };
+
   // ------------------------------------------------------------ spawners ---
   // A spawner wakes when you come within 16 blocks and every 10-40 seconds summons
   // two to four Cinders nearby (up to six around it at once).
@@ -1952,7 +2328,7 @@
       if ((s.wait -= dt) > 0) continue;
       s.wait = 10 + Math.random() * 30;
       if (!settings || settings.difficulty === 'peaceful') continue;
-      const type = dim === 'nether' ? 'cinder' : ['shambler', 'shambler', 'archer', 'spider'][Math.floor(CC.hash2(x, z, y) * 4)];
+      const type = world.spawnerTypes.get(key) || (dim === 'nether' ? 'cinder' : ['shambler', 'shambler', 'archer', 'spider'][Math.floor(CC.hash2(x, z, y) * 4)]);
       const near = ents.mobs.filter(m => m.type === type && !m.dead && Math.hypot(m.x - x, m.z - z) < 9).length;
       for (let n = 2 + Math.floor(Math.random() * 3), k = 0; n > 0 && k < 20 && near + (4 - n) < 6; k++) {
         const sx = x + Math.floor(Math.random() * 9) - 4, sy = y + Math.floor(Math.random() * 3) - 1, sz = z + Math.floor(Math.random() * 9) - 4;
@@ -2033,13 +2409,15 @@
       left: keys[K.left] || keys.ArrowLeft, right: keys[K.right] || keys.ArrowRight,
       jump: keys[K.jump], sneak: keys[K.sneak], sprint: sprintHeld || keys[K.sprint],
       canSprint: mode === 'creative' || player.food > 6, slow: eating > 0 || drawing > 0 || blocking,
+      glideStart: keys[K.jump] && !prevJump, canGlide: canGlide(), levitate, boost: boostT,
     });
+    prevJump = !!keys[K.jump];
     if (mode === 'survival' && player.flying) player.flying = false;
     if (!riding && (player.inWater || player.inLava) && !player.flying) {      // running water (or lava) carries you along
       const c = currentAt(world, player.x, player.y + 0.4, player.z);
       if (c) { const k = c[2] === 1 ? 14 : 3; player.vx += c[0] * k * dt; player.vz += c[1] * k * dt; }
     }
-    if (damage) hurtPlayer(damage, 'fall');
+    if (damage && !(player.crash && invuln > 0)) hurtPlayer(damage, player.crash ? 'kinetic' : 'fall');   // a crash can't hurt you again straight away
     if (player.stepped) CC.sound('step', 0.6);
     if (player.y < -30) {
       if (mode === 'survival') hurtPlayer(99, 'void');
@@ -2051,7 +2429,52 @@
     if (mode === 'survival') survivalTick(dt);
     if (state === 'dead') return;
 
+    // Wings, rockets and floating
+    pearlCD -= dt; gateCool -= dt;
+    if (boostT > 0) boostT -= dt;
+    if (levitate > 0) { levitate -= dt; if (Math.random() < dt * 8) ents.particles('spark', player.x, player.y + 0.4, player.z, 1, 0.4); }
+    if (player.gliding) {
+      award('glide');
+      if (mode === 'survival' && (glideT += dt) >= 1) {
+        glideT -= 1;
+        const e = inv.armor[1];
+        if (e && e.id === I.ELYTRA && !(CC.enchLevel(e, 'unbreaking') && Math.random() > 1 / (CC.enchLevel(e, 'unbreaking') + 1))) {
+          e.dmg = (e.dmg || 0) + 1;
+          if (e.dmg >= CC.durOf(I.ELYTRA) - 1) toast('Your Elytra is worn out');
+        }
+        hudDirty = true;
+      }
+    }
+    // Void portals and gateways take you the moment you touch them.
+    {
+      const bx = Math.floor(player.x), bz = Math.floor(player.z), fy = Math.floor(player.y + 0.1), hy = Math.floor(player.y + 1.4);
+      const fid = world.get(bx, fy, bz), hid = world.get(bx, hy, bz);
+      if (fid === B.VOID_PORTAL || hid === B.VOID_PORTAL) { if (dim === 'end') leaveEnd(); else enterEnd(); return; }
+      // A gateway sits between bedrock caps, so touching it from any side is enough.
+      if (dim === 'end' && gateCool <= 0) {
+        for (let gy = Math.floor(player.y - 0.15); gy <= Math.floor(player.y + 1.95); gy++)
+          for (let gz = Math.floor(player.z - 0.45); gz <= Math.floor(player.z + 0.45); gz++)
+            for (let gx = Math.floor(player.x - 0.45); gx <= Math.floor(player.x + 0.45); gx++)
+              if (world.get(gx, gy, gz) === B.GATEWAY) { gatewayTravel(gx, gy, gz); return; }
+      }
+    }
     ents.update(ectx, dt, settings.dist * 16);
+    // Creatures a structure was built with join the world when you come near.
+    for (let i = world.spawnQueue.length - 1; i >= 0; i--) {
+      const [type, x, y, z, k] = world.spawnQueue[i];
+      if (Math.hypot(x - player.x, z - player.z) > 56) continue;
+      world.spawnQueue.splice(i, 1); world.queued.delete(k);
+      if (world.spawned.has(k)) continue;
+      world.spawned.add(k);
+      ents.addMob(type, x, y, z);
+    }
+    if (dim === 'end' && ritual) tickRitual(dt);
+    if ((stareT -= dt) <= 0) { stareT = 0.15; stareCheck(); }
+    if ((endTimer += dt) >= 1) {
+      endTimer = 0;
+      if (dim === 'overworld' && CC.Strongholds.inside(world.gen, Math.floor(player.x), Math.floor(player.y), Math.floor(player.z))) award('eye');
+      if (dim === 'end' && CC.EndCities.near(world.gen, player.x, player.z, 40).length) award('city');
+    }
     if (decayQ.length) tickDecay();
     charge += dt;
     // Sleeping: the screen fades, then it's morning.
@@ -2081,7 +2504,7 @@
     if ((saveTimer += dt) > 15) { saveTimer = 0; save(); }
     if ((heldTimer += dt) > 0.1) {
       heldTimer = 0; drawHeld();
-      const boss = ents.mobs.find(m => m.def.boss && !m.dead && Math.hypot(m.x - player.x, m.z - player.z) < 80);
+      const boss = ents.mobs.find(m => m.def.boss && !m.dead && Math.hypot(m.x - player.x, m.z - player.z) < (dim === 'end' ? 300 : 80));
       $('bossbar').classList.toggle('hidden', !boss);
       if (boss) { $('boss-name').textContent = boss.def.name; $('boss-fill').style.width = (boss.hp / boss.def.hp * 100).toFixed(1) + '%'; $('bossbar').classList.toggle('armored', !!boss.armored); }
     }
@@ -2121,6 +2544,12 @@
 
     clickCooldown -= dt;
     if (attackQueued) {
+      for (const o of ents.others) {                             // a Shellkin's bullet can be knocked out of the air
+        if (!o.bullet) continue;
+        const rx = o.x - ex, ry = o.y - ey, rz = o.z - ez, along = rx * f[0] + ry * f[1] + rz * f[2];
+        if (along < 0 || along > 4 || Math.hypot(rx - f[0] * along, ry - f[1] * along, rz - f[2] * along) > 0.9) continue;
+        o.gone = true; CC.sound('hit'); swing = 1;
+      }
       for (const a of ents.arrows) {
         if (!a.blast || a.deflected) continue;
         const rx = a.x - ex, ry = a.y - ey, rz = a.z - ez, along = rx * f[0] + ry * f[1] + rz * f[2];
@@ -2222,6 +2651,13 @@
       Object.assign(env, {
         noSky: true, clouds: false, night: 0, spec: 0, skyTop: [0.24, 0.05, 0.04], fog: [0.2, 0.03, 0.02], glow: [0, 0, 0],
         skyColor: [0, 0, 0], minLight: 0.2 + settings.brightness * 0.002, fogNear: Math.min(fogFar, 96) * 0.3, fogFar: Math.min(fogFar, 96),
+      });
+    }
+    if (dim === 'end') {                                          // a dark violet void: no sun, no day or night
+      Object.assign(env, {
+        noSky: true, endSky: true, clouds: false, night: 0, day: 0.8, spec: 0.15, skyTop: [0.05, 0.03, 0.08], fog: [0.09, 0.06, 0.12], glow: [0, 0, 0],
+        sun: [0.35, 0.88, 0.3], skyColor: [0.62, 0.56, 0.74], minLight: 0.2 + settings.brightness * 0.002,
+        fogNear: Math.min(fogFar, 200) * 0.45, fogFar: Math.min(fogFar, 200),
       });
     }
     if (underwater) {
@@ -2364,6 +2800,7 @@
       if (code === 'Escape') { if (state === 'inventory') resume(); else closeMenu(); }
       return;
     }
+    if (state === 'credits') { e.preventDefault(); endCredits(); return; }
     if (state === 'playing') {
       if (code === 'Tab' || code.startsWith('Arrow') || Object.values(K).includes(code)) e.preventDefault();
       if (!e.repeat) {
@@ -2464,6 +2901,8 @@
   $('btn-controls').onclick = $('btn-controls2').onclick = () => openOptions('Controls');
   for (const b of document.querySelectorAll('.back')) b.onclick = closeMenu;
   $('btn-resume').onclick = resume;
+  $('credits').onclick = endCredits;
+  $('credits-roll').addEventListener('animationend', endCredits);
   $('btn-achievements').onclick = openAchievements;
   $('btn-quit').onclick = $('btn-quit2').onclick = quitToTitle;
   $('btn-respawn').onclick = () => {
@@ -2499,6 +2938,8 @@
     get riding() { return riding; }, get maps() { return maps; }, get withered() { return withered; },
     get done() { return done; }, get stats() { return stats; }, get state() { return state; }, get world() { return world; },
     get player() { return player; }, get ents() { return ents; }, get tiles() { return tiles; }, get target() { return target; },
+    get endState() { return endState; }, get ritual() { return ritual; }, get levitate() { return levitate; }, set levitate(v) { levitate = v; }, get boost() { return boostT; },
+    enterEnd, leaveEnd, showCredits, endCredits, gatewayTravel, wyrmDefeated, checkVoidPortal, checkRespawn, eggHop, useItem, useOnBlock, interact, breakBlock, placeBlock, eat, stareCheck,
     get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, save, get spawn() { return spawn; }, get decay() { return decayQ.length; },
   };
 })();

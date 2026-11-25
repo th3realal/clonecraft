@@ -31,6 +31,7 @@
     2: { post: [6, 10, 16], arms: [[7, 9, 6, 9], [7, 9, 12, 15]], coll: { post: [6, 10], arm: [6, 10], h: 24 } },
     3: { post: [4, 12, 16], arms: [[5, 11, 0, 13]], coll: { post: [4, 12], arm: [5, 11], h: 24 } },
     4: { post: [7, 9, 16], arms: [[7, 9, 0, 16]], coll: { post: [7, 9], arm: [7, 9], h: 16 } },
+    5: { post: [4, 12, 16], arms: [[4, 12, 0, 16]], coll: { post: [4, 12], arm: [4, 12], h: 16 } },   // spire stems
   };
   // Does a connecting block of group g join the neighbour n?
   function joins(g, n) {
@@ -38,6 +39,7 @@
     if (CC.OPAQUE[n] && CC.SHAPE[n] === 0) return true;          // solid full blocks
     const ng = CC.CONNECT[n];
     if (ng === g) return true;
+    if (g === 5) return n === B.SPIRE_FLOWER;
     if (g <= 3 && isGate(n)) return true;                          // fences and walls meet gates
     return (g === 3 && ng === 4) || (g === 4 && ng === 3);         // panes meet walls
   }
@@ -84,7 +86,7 @@
   };
   CC.iconBoxes = function (id) {
     if (CC.STAIRS[id]) return ICONS.stairs;
-    if (CC.SLAB[id] || id === B.ENCHANT_TABLE) return [CC.BOX[id]];
+    if (CC.SLAB[id] || (CC.MODEL[id] && CC.SHAPE[id] === 4)) return [CC.BOX[id]];
     if (isGate(id)) return GATE_SHUT;
     const g = CC.CONNECT[id];
     return g === 3 ? ICONS.wall : g === 4 ? ICONS.pane : g ? ICONS.fence : null;

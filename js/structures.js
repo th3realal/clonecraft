@@ -18,6 +18,12 @@
       [I.BLAST_POWDER, 1, 4, 10], [I.SPOILED_MEAT, 1, 4, 10], [I.BUCKET, 1, 1, 8], [I.APPLE, 1, 3, 8], [I.CRYSTAL, 1, 1, 2], [I.BOOK, 1, 2, 4], [I.COCOA, 1, 3, 4]],
     temple: [[I.BONE, 4, 6, 25], [I.SPOILED_MEAT, 3, 7, 16], [I.GOLD, 2, 7, 15], [I.IRON, 1, 5, 15], [I.AMBER, 1, 3, 15], [I.CRYSTAL, 1, 3, 4],
       [I.BLAST_POWDER, 1, 3, 10], [I.BOOK, 1, 1, 6], [I.STRING, 1, 3, 10]],
+    stronghold: [[I.VOID_PEARL, 1, 2, 10], [I.BREAD, 1, 3, 15], [I.APPLE, 1, 3, 15], [I.IRON, 1, 5, 10], [I.GOLD, 1, 3, 5], [I.CRYSTAL, 1, 3, 3],
+      [344, 1, 1, 5], [345, 1, 1, 5], [291, 1, 1, 5], [288, 1, 1, 5], [I.BOOK, 1, 3, 5]],
+    library: [[I.BOOK, 1, 3, 20], [I.PAPER, 2, 7, 20], [I.EMPTY_MAP, 1, 1, 5], [I.COMPASS, 1, 1, 5], [291, 1, 1, 4, true], [288, 1, 1, 4, true]],
+    endcity: [[I.CRYSTAL, 2, 7, 5], [I.IRON, 4, 8, 10], [I.GOLD, 2, 7, 15], [I.AMBER, 2, 6, 2], [299, 1, 1, 3, true], [296, 1, 1, 3, true], [297, 1, 1, 3, true],
+      [352, 1, 1, 3, true], [353, 1, 1, 3, true], [354, 1, 1, 3, true], [355, 1, 1, 3, true], [291, 1, 1, 3, true], [288, 1, 1, 3, true],
+      [345, 1, 1, 3, true], [346, 1, 1, 3, true], [I.FIREWORK, 3, 8, 5]],
     fortress: [[I.GOLD, 1, 3, 15], [I.IRON, 1, 5, 5], [295, 1, 1, 5], [349, 1, 1, 5], [I.FLINT_STEEL, 1, 1, 5], [I.NETHER_WART, 3, 7, 5],
       [B.OBSIDIAN, 2, 4, 2], [I.CRYSTAL, 1, 3, 5], [I.GOLD_NUGGET, 2, 8, 8]],
     mineshaft: [[I.BREAD, 1, 3, 15], [I.COAL, 3, 8, 10], [I.IRON, 1, 5, 10], [I.GOLD, 1, 3, 5], [B.TORCH, 4, 12, 15], [I.SEEDS, 2, 4, 10],
@@ -36,6 +42,10 @@
         let slot = (r() * 27) | 0;
         while (slots[slot]) slot = (slot + 1) % 27;
         slots[slot] = { id: line[0], count, dmg: 0 };
+        if (line[4] && CC.enchOffers) {                          // some loot comes enchanted
+          const offers = CC.enchOffers(slots[slot], 15, (r() * 1e6) | 0);
+          if (offers.length) slots[slot].ench = Object.assign({}, offers[2].ench);
+        }
       }
       return slots;
     },

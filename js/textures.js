@@ -881,12 +881,13 @@
   });
 
   // Spawn eggs: an egg in the mob's two colours.
-  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap', 'cinder', 'ashen', 'ashbone', 'weeper', 'magma'];
-  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap', 'Cinder', 'Ashen Shambler', 'Ashbone', 'Weeper', 'Magma Blob'];
+  CC.EGG_TYPES = ['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'wolf', 'settler', 'sentinel', 'shambler', 'spider', 'archer', 'puffcap', 'cinder', 'ashen', 'ashbone', 'weeper', 'magma', 'voidwalker', 'stonemite', 'shellkin'];
+  CC.EGG_NAMES = ['Pig', 'Cow', 'Sheep', 'Chicken', 'Rabbit', 'Wolf', 'Settler', 'Sentinel', 'Shambler', 'Spider', 'Bone Archer', 'Puffcap', 'Cinder', 'Ashen Shambler', 'Ashbone', 'Weeper', 'Magma Blob', 'Voidwalker', 'Stonemite', 'Shellkin'];
   const EGG_COLORS = [[PIG, [200, 110, 110]], [COW, [232, 226, 216]], [[236, 234, 228], [200, 170, 150]], [[244, 244, 240], [210, 40, 40]],
     [RABBIT, [236, 230, 220]], [WOLF, [120, 110, 100]], [SETTLER, [150, 112, 70]], [STONEC, [255, 170, 40]],
     [SHAMB, [58, 86, 92]], [SPIDER, [255, 156, 36]], [BONEC, [58, 66, 60]], [[176, 84, 46], [240, 226, 196]], [[92, 30, 18], [255, 160, 40]], [[70, 62, 60], [244, 204, 70]],
-    [[40, 40, 44], [110, 110, 116]], [[236, 236, 234], [170, 170, 176]], [[64, 30, 20], [250, 160, 40]]];
+    [[40, 40, 44], [110, 110, 116]], [[236, 236, 234], [170, 170, 176]], [[64, 30, 20], [250, 160, 40]],
+    [[22, 20, 26], [200, 110, 240]], [[132, 132, 138], [92, 92, 98]], [[158, 110, 158], [220, 214, 140]]];
   CC.EGG_TYPES.forEach((type, i) => tile('egg_' + type, (d, r) => {
     const [a, b] = EGG_COLORS[i];
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -1189,6 +1190,87 @@
     poly(d, pts, [214, 226, 240], r); disc(d, 16, 16, 3.5, [250, 252, 255]); finish(d);
   });
   tile('ash', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, [90, 86, 84]); });
+
+  // ------------------------------------------------------------------ the End ---
+  tile('void_stone', (d, r) => { surface(d, r, [222, 222, 168], 0.09, 0.07); for (let k = 0; k < 40; k++) { const x = (r() * 32) | 0, y = (r() * 32) | 0; tint(d, x, y, 0.86); tint(d, x + 1, y, 0.9); } });
+  tile('void_bricks', (d, r) => bricks(d, r, [224, 224, 172], [176, 176, 128], 16, 8, 0.08));
+  const VIOLITE = [168, 120, 168];
+  tile('violite', (d, r) => {
+    surface(d, r, VIOLITE, 0.07, 0.05);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (x % 16 === 0 || y % 16 === 0) px(d, x, y, mul(VIOLITE, 0.78));
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (x % 16 === 1 || y % 16 === 1) tint(d, x, y, 1.1);
+  });
+  tile('violite_pillar_side', (d, r) => {
+    surface(d, r, VIOLITE, 0.06, 0.05);
+    for (let y = 0; y < S; y++) { for (const x of [2, 9, 16, 23, 30]) { px(d, x, y, mul(VIOLITE, 0.75)); px(d, x + 1, y, mul(VIOLITE, 1.12)); } }
+  });
+  tile('violite_pillar_top', (d, r) => { surface(d, r, VIOLITE, 0.06, 0.05); frame(d, 2, mul(VIOLITE, 0.75), r); rect(d, 10, 10, 21, 21, mul(VIOLITE, 0.85), r); });
+  tile('glow_rod', (d, r) => {
+    for (let y = 0; y < S; y++) for (let x = 14; x < 18; x++) px(d, x, y, mul([248, 244, 236], x === 14 ? 1 : x === 17 ? 0.82 : 0.95));
+    rect(d, 12, 0, 19, 2, [120, 92, 130]);
+  });
+  tile('spire_stem', (d, r) => { surface(d, r, [104, 72, 112], 0.2, 0.12); speckle(d, r, 40, 1.15); });
+  tile('spire_flower', (d, r) => { surface(d, r, [150, 112, 160], 0.15, 0.1); for (let k = 0; k < 4; k++) rect(d, 4 + k * 7, 4 + (k % 2) * 16, 8 + k * 7, 9 + (k % 2) * 16, [216, 200, 226], r); frame(d, 1, [96, 64, 104], r); });
+  const STARS = (d, r, base) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, mul(base, 0.8 + r() * 0.3));
+    for (let k = 0; k < 26; k++) { const c = [[120, 230, 210], [180, 140, 255], [240, 250, 255]][(r() * 3) | 0]; px(d, (r() * 32) | 0, (r() * 32) | 0, c); }
+  };
+  tile('void_portal', (d, r) => STARS(d, r, [8, 18, 22]));
+  tile('gateway', (d, r) => STARS(d, r, [14, 10, 26]));
+  tile('void_frame_side', (d, r) => { surface(d, r, [210, 214, 170], 0.08, 0.06); rect(d, 0, 0, 31, 9, [42, 92, 84], r); for (let x = 2; x < 30; x += 5) rect(d, x, 6, x + 2, 8, [26, 62, 56]); });
+  tile('void_frame_top', (d, r) => { surface(d, r, [44, 96, 88], 0.12, 0.08); frame(d, 3, [210, 214, 170], r); rect(d, 9, 9, 22, 22, [22, 44, 40], r); });
+  tile('void_frame_eye', (d, r) => {
+    surface(d, r, [44, 96, 88], 0.12, 0.08); frame(d, 3, [210, 214, 170], r);
+    disc(d, 15.5, 15.5, 7, [60, 150, 110], r); disc(d, 15.5, 15.5, 3.5, [16, 40, 30]);
+  });
+  tile('wyrm_egg', (d, r) => { surface(d, r, [18, 10, 24], 0.2, 0.15); for (let k = 0; k < 30; k++) px(d, (r() * 32) | 0, (r() * 32) | 0, [140, 60, 180]); });
+  tile('stonebrick_cracked', (d, r) => {
+    bricks(d, r, [126, 126, 130], [78, 78, 82], 16, 16, 0.12);
+    for (let k = 0; k < 3; k++) { let x = r() * 32, y = r() * 32; for (let s = 0; s < 14; s++) { px(d, x | 0, y | 0, [52, 52, 56]); x += r() * 2 - 0.6; y += r() * 2 - 1; } }
+  });
+  tile('stand_side', (d, r) => { surface(d, r, [176, 140, 88], 0.08, 0.06); frame(d, 2, [120, 92, 58], r); });
+  tile('stand_top_elytra', (d, r) => {
+    surface(d, r, [176, 140, 88], 0.08, 0.06); frame(d, 2, [120, 92, 58], r);
+    poly(d, [[16, 7], [6, 10], [4, 24], [12, 22], [16, 14]], [132, 136, 160], r); poly(d, [[16, 7], [26, 10], [28, 24], [20, 22], [16, 14]], [132, 136, 160], r);
+  });
+  tile('shell_box', (d, r) => { surface(d, r, [150, 104, 150], 0.1, 0.08); rect(d, 0, 12, 31, 14, [104, 70, 104]); frame(d, 1, [110, 76, 110], r); });
+  // Items
+  tile('void_pearl', (d, r) => { disc(d, 16, 16, 9, [26, 74, 70], r); disc(d, 16, 16, 5, [60, 150, 130], r); disc(d, 13, 13, 2, [180, 240, 220]); finish(d); });
+  tile('seeker_eye', (d, r) => { disc(d, 16, 16, 9, [70, 140, 90], r); disc(d, 16, 16, 4.5, [210, 220, 120], r); disc(d, 16, 16, 2, [20, 30, 20]); finish(d); });
+  tile('elytra', (d, r) => {
+    const c = [130, 134, 158];
+    poly(d, [[15, 5], [4, 8], [3, 26], [9, 29], [14, 16]], c, r); poly(d, [[17, 5], [28, 8], [29, 26], [23, 29], [18, 16]], c, r);
+    for (let y = 9; y < 27; y += 4) { line(d, 5, y, 13, y - 2, 0.6, mul(c, 0.7)); line(d, 19, y - 2, 27, y, 0.6, mul(c, 0.7)); }
+    finish(d);
+  });
+  tile('firework', d => { rect(d, 13, 10, 18, 26, [200, 40, 40]); rect(d, 13, 14, 18, 15, [240, 240, 240]); rect(d, 14, 5, 17, 9, [200, 200, 200]); line(d, 15.5, 26, 15.5, 30, 0.8, [120, 90, 60]); finish(d); });
+  tile('spire_fruit', (d, r) => { blob(d, 16, 17, 9, 9, [150, 104, 160], r, 0.35); speckle(d, r, 30, 1.25); finish(d); });
+  tile('popped_fruit', (d, r) => { blob(d, 16, 17, 9, 9, [200, 160, 200], r, 0.45); speckle(d, r, 30, 0.85); finish(d); });
+  tile('shell', (d, r) => { poly(d, [[5, 18], [16, 6], [27, 18], [24, 26], [8, 26]], [158, 110, 158], r); line(d, 8, 21, 24, 21, 0.8, [110, 76, 110]); finish(d); });
+  tile('void_crystal', (d, r) => { poly(d, [[16, 3], [27, 16], [16, 29], [5, 16]], [228, 150, 220], r); poly(d, [[16, 9], [21, 16], [16, 23], [11, 16]], [252, 220, 248], r); finish(d); });
+  // Mob skins
+  tile('walker_skin', (d, r) => surface(d, r, [22, 20, 26], 0.15, 0.12));
+  tile('walker_face', (d, r) => { surface(d, r, [22, 20, 26], 0.15, 0.12); rect(d, 3, 16, 12, 18, [210, 120, 250]); rect(d, 19, 16, 28, 18, [210, 120, 250]); rect(d, 6, 16, 9, 18, [250, 200, 255]); rect(d, 22, 16, 25, 18, [250, 200, 255]); });
+  tile('walker_face_angry', (d, r) => { surface(d, r, [22, 20, 26], 0.15, 0.12); rect(d, 3, 16, 12, 18, [210, 120, 250]); rect(d, 19, 16, 28, 18, [210, 120, 250]); rect(d, 8, 22, 23, 27, [8, 6, 10]); for (let x = 9; x < 23; x += 2) px(d, x, 22, [230, 230, 230]); });
+  tile('mite_skin', (d, r) => { surface(d, r, [132, 132, 138], 0.2, 0.15); for (let y = 0; y < S; y += 6) rect(d, 0, y, 31, y, [92, 92, 98]); });
+  tile('shellkin_shell', (d, r) => { surface(d, r, [158, 110, 158], 0.1, 0.08); frame(d, 1, [110, 76, 110], r); });
+  tile('shellkin_head', (d, r) => { surface(d, r, [220, 214, 140], 0.1, 0.08); rect(d, 9, 12, 13, 15, [40, 40, 40]); rect(d, 19, 12, 23, 15, [40, 40, 40]); });
+  tile('bullet', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, (x + y) % 8 < 4 ? [244, 240, 210] : [200, 180, 220]); });
+  // The Wyrm: charcoal scales edged in grey, glowing violet eyes, leathery wings on dark bones.
+  tile('wyrm_scale', (d, r) => {
+    surface(d, r, [52, 46, 60], 0.22, 0.12);
+    for (let y = 0; y < S; y += 4) for (let x = (y / 4 % 2) * 4; x < S; x += 8) { rect(d, x, y, x + 5, y, [104, 94, 118]); rect(d, x + 1, y + 1, x + 4, y + 1, [78, 70, 90]); }
+  });
+  tile('wyrm_face', (d, r) => {
+    surface(d, r, [52, 46, 60], 0.22, 0.12);
+    rect(d, 2, 8, 12, 13, [40, 10, 60]); rect(d, 19, 8, 29, 13, [40, 10, 60]);
+    rect(d, 3, 9, 11, 12, [236, 120, 255]); rect(d, 20, 9, 28, 12, [236, 120, 255]); rect(d, 5, 10, 8, 11, [255, 220, 255]); rect(d, 22, 10, 25, 11, [255, 220, 255]);
+    rect(d, 4, 22, 27, 24, [30, 24, 36]); for (let x = 5; x < 27; x += 3) px(d, x, 25, [220, 214, 200]);
+  });
+  tile('wyrm_wing', (d, r) => { surface(d, r, [86, 74, 98], 0.16, 0.1); for (let x = 0; x < S; x += 8) { rect(d, x, 0, x + 1, 31, [30, 26, 36]); } for (let y = 6; y < S; y += 10) rect(d, 0, y, 31, y, [70, 60, 80]); });
+  tile('crystal_core', (d, r) => { surface(d, r, [236, 120, 220], 0.2, 0.1); frame(d, 2, [255, 220, 250], r); });
+  tile('crystal_cage', (d, r) => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (x < 2 || y < 2 || x > 29 || y > 29 || x === y || x === 31 - y) px(d, x, y, [210, 200, 230]); });
+  tile('acid', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, [190, 80, 230]); });
 
   // ------------------------------------------------------------ painting ---
   function paint(t, i) {

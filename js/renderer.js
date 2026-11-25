@@ -191,6 +191,15 @@ out vec4 o;
 #endif
 void main() {
   vec3 d = normalize(uCam * vec3(vNdc * uTan, -1.0));
+  if (uSkyOn > 1.5) {                                   // the End: a dark violet void, scattered with faint stars all round
+    vec3 c = mix(uHorizon, uTop, clamp(abs(d.y) * 1.4, 0.0, 1.0));
+    float n = fract(sin(dot(floor(d * 14.0), vec3(3.1, 7.7, 5.3))) * 9137.1);
+    c += vec3(0.012, 0.005, 0.018) * n;
+    vec3 q = floor(d * 170.0);
+    float r = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    c += vec3(0.75, 0.62, 0.95) * step(0.9965, r) * (0.3 + 0.7 * fract(r * 91.0));
+    OUT(c); return;
+  }
   if (uSkyOn < 0.5) { OUT(mix(uHorizon, uTop, clamp(d.y * 0.5 + 0.5, 0.0, 1.0))); return; }   // the Nether: no sun, moon or stars
   float h = clamp(d.y, 0.0, 1.0);
   vec3 c = mix(uHorizon, uTop, pow(h, 0.45));
@@ -644,7 +653,7 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
       gl.uniform3fv(SK.u.uSun, env.sun);
       gl.uniform3fv(SK.u.uGlow, env.glow);
       gl.uniform1f(SK.u.uNight, env.night);
-      gl.uniform1f(SK.u.uSkyOn, env.noSky ? 0 : 1);
+      gl.uniform1f(SK.u.uSkyOn, env.endSky ? 2 : env.noSky ? 0 : 1);
       gl.bindVertexArray(this.emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 

@@ -319,6 +319,7 @@
     // Returns false when the mob should be removed.
     update(ctx, dt) {
       const d = this.def, p = ctx.player, w = ctx.world;
+      if (this.dead && this.def.custom) return this.def.custom.call(this, ctx, dt);   // big bosses die their own way
       if (this.dead) { this.dead += dt; this.physics(ctx, dt, 0); return this.dead < 0.8; }
       this.clock = (this.clock || 0) + dt;
       this.hurt = Math.max(0, this.hurt - dt); this.invuln -= dt; this.attackCD -= dt;
@@ -332,11 +333,13 @@
         if (this.love > 0) ctx.particles('heart_p', this.x, this.y + this.h, this.z, 1, 0.6);
       }
       if (d.vehicle) return this.vehicleUpdate(ctx, dt);
+      if (d.custom) return d.custom.call(this, ctx, dt);
       if (d.boss) return this.bossUpdate(ctx, dt);
+      if (d.pre && d.pre.call(this, ctx, dt) === false) return false;
       const pdist = Math.hypot(p.x - this.x, p.z - this.z);
 
       // Monsters give up when far away (they respawn closer).
-      if (d.hostile && !d.boss && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
+      if (d.hostile && !d.boss && !d.persist && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
 
       // On fire (from fire blocks, lava or fireballs): 1 damage a second until it goes out.
       if (this.fireT > 0 && !d.fireproof) {
@@ -668,6 +671,7 @@
     // Take damage. from: a Mob, { x, z, player: true } for the player, or null. Returns true if it landed.
     damage(amount, from, ctx, knockMul) {
       if (this.dead || this.invuln > 0) return false;
+      if (this.def.dmgMul) amount *= this.def.dmgMul.call ? this.def.dmgMul.call(this, from) : this.def.dmgMul;
       this.hp -= amount; this.hurt = 0.35; this.invuln = 0.5;
       if (from) {
         const dx = this.x - from.x, dz = this.z - from.z, l = Math.hypot(dx, dz) || 1, k = this.def.heavy ? 0 : 6 * (knockMul || 1);
@@ -708,7 +712,7 @@
       const d = this.def;
       M.at(BASE, this.x - cam.x, this.y - cam.y - (this.sitting ? 0.18 : 0), this.z - cam.z);
       M.turnY(BASE, this.yaw);
-      if (this.dead) M.turnZ(BASE, Math.min(1, this.dead * 4) * Math.PI / 2);
+      if (this.dead && !d.custom) M.turnZ(BASE, Math.min(1, this.dead * 4) * Math.PI / 2);
       if (this.baby) M.grow(BASE, 0.5, 0.5, 0.5);
       if (this.size) M.grow(BASE, this.size, this.size, this.size);
       if (d.drawScale) M.grow(BASE, d.drawScale, d.drawScale, d.drawScale);
@@ -727,6 +731,7 @@
         else if (a === 'golemArm') rx += this.swing > 0 ? -Math.sin(this.swing * Math.PI) * 1.8 : sw * 0.6;
         else if (a === 'orbit') ry += part.orbit[0] + this.clock * part.orbit[1];
         else if (a === 'tentacle') rx += Math.sin(this.clock * 2 + part.tent * 1.3) * 0.3;
+        else if (typeof a === 'function') { const t = a(this, sw, part); rx += t[0]; ry += t[1]; rz += t[2]; }
         else if (a === 'swordArm') rx += (this.target ? 0.9 : sw * 0.6) - Math.sin(this.swing * Math.PI) * 1.2;
         else if (a === 'tail') rx += this.tamed ? 0.5 - Math.min(0.4, (20 - this.hp) * 0.03) : 0;
         else if (a === 'wingL' || a === 'wingR') rz += (this.onGround ? 0 : Math.abs(Math.sin(this.phase * 6 + performance.now() / 60)) * 0.9) * (a === 'wingL' ? -1 : 1);
@@ -753,17 +758,19 @@
           r.mesh = (part.meshes || (part.meshes = {}))[variant] || (part.meshes[variant] = renderer.boxMesh(this.type + '.' + part.n + '.' + variant, part.s[0], part.s[1], part.s[2], part.t(this)));
         } else r.mesh = part.mesh || (part.mesh = renderer.boxMesh(this.type + '.' + part.n, part.s[0], part.s[1], part.s[2], part.t));
       }
+      if (d.drawExtra) d.drawExtra.call(this, cam, renderer, out);
     }
 
     // Extra state that's saved with the world.
     saveExtra() {
       const e = {};
-      for (const k of ['prof', 'level', 'xp', 'offers', 'home', 'doorIn', 'doorOut', 'box', 'center', 'tamed', 'sitting', 'sheared', 'village', 'size']) if (this[k] !== undefined) e[k] = this[k];
+      for (const k of ['prof', 'level', 'xp', 'offers', 'home', 'doorIn', 'doorOut', 'box', 'center', 'tamed', 'sitting', 'sheared', 'village', 'size', 'carry', 'pillar']) if (this[k] !== undefined) e[k] = this[k];
       if (this.age < 0) e.age = Math.round(this.age);
       return e;
     }
   }
   CC.Mob = Mob;
+  CC._ent = { record, cubeMesh, T, P, skin, M, moveBox, lightAt, sees, rayBox, LIGHT_GLOW, LIGHT_DIM, get BASE() { return BASE; } };
 
   // ----------------------------------------------------------------- arrow ---
   class Arrow {
@@ -821,6 +828,7 @@
         ctx.placeFire(fx, fy, fz);
         return false;
       }
+      if (hit && hit.mob && hit.mob.def.dodge && !this.fire) { hit.mob.def.dodge.call(hit.mob, ctx); return this.y > -20; }
       if (hit && hit.mob && hit.mob.armored && !this.fire) { ctx.sound('step', this); return false; }   // glances off
       if (hit) {
         let dmg = Math.ceil(v / 10);
@@ -1063,13 +1071,13 @@
 
   // -------------------------------------------------------------- manager ---
   CC.Entities = class {
-    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.orbs = []; this.primed = []; this.bobbers = []; this.out = []; this.spawnT = 2; }
+    constructor() { this.mobs = []; this.drops = []; this.arrows = []; this.parts = []; this.orbs = []; this.primed = []; this.bobbers = []; this.others = []; this.out = []; this.spawnT = 2; }
 
     update(ctx, dt, radius) {
       const p = ctx.player, r2 = radius * radius;
       const near = e => (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < r2 && ctx.world.chunk(Math.floor(e.x) >> 4, Math.floor(e.z) >> 4);
       this.born = []; this.updating = true;            // mobs born during the update (babies) wait in "born"
-      this.mobs = this.mobs.filter(m => !near(m) || m.update(ctx, dt));
+      this.mobs = this.mobs.filter(m => (!m.def.always && !near(m)) || m.update(ctx, dt));   // the End's boss and crystals never sleep
       this.updating = false;
       this.mobs.push(...this.born);
       this.drops = this.drops.filter(d => !near(d) || d.update(ctx, dt, this));
@@ -1078,6 +1086,7 @@
       this.orbs = this.orbs.filter(o => !near(o) || o.update(ctx, dt));
       this.primed = this.primed.filter(t => t.update(ctx, dt));
       this.bobbers = this.bobbers.filter(b => b.update(ctx, dt));
+      this.others = this.others.filter(o => o.update(ctx, dt, this));
       if ((this.spawnT -= dt) <= 0) { this.spawnT = 1; this.spawn(ctx, radius); }
     }
 
@@ -1092,6 +1101,7 @@
       for (const v of [11, 7, 3, 1]) while (amount >= v && this.orbs.length < 200) { this.orbs.push(new Orb(x, y, z, v)); amount -= v; }
     }
     addPrimed(x, y, z, fuse) { this.primed.push(new Primed(x, y, z, fuse)); }
+    addOther(e) { this.others.push(e); return e; }
     addBobber(owner, x, y, z, vx, vy, vz) { const b = new Bobber(owner, x, y, z, vx, vy, vz); this.bobbers.push(b); return b; }
     particles(tile, x, y, z, n, spread, size) {
       for (let i = 0; i < n && this.parts.length < 400; i++) this.parts.push(new Particle(tile, x, y, z, spread || 1, size));
@@ -1109,6 +1119,7 @@
     // Natural spawning. Animals appear in groups; monsters in the dark.
     spawn(ctx, radius) {
       if (ctx.world.kind === 'nether') return this.spawnNether(ctx, radius);
+      if (ctx.world.kind === 'end') return this.spawnEnd && this.spawnEnd(ctx, radius);
       const w = ctx.world, p = ctx.player, gen = w.gen;
       let passive = 0, hostile = 0;
       for (const m of this.mobs) if (m.def.hostile) hostile++; else if (!m.def.settler && !m.def.golem && !m.tamed) passive++;
@@ -1167,7 +1178,7 @@
           if (lightAt(w, x, y + 1, z, true)[1] > 0.5) continue;  // too close to a torch or lamp
           if (Math.hypot(x - p.x, z - p.z) < 20) continue;
           const roll = Math.random();
-          this.addMob(roll < 0.3 ? 'shambler' : roll < 0.58 ? 'archer' : roll < 0.82 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);
+          this.addMob(roll < 0.08 ? 'voidwalker' : roll < 0.33 ? 'shambler' : roll < 0.6 ? 'archer' : roll < 0.83 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);
           break;
         }
       }
@@ -1238,8 +1249,8 @@
     draws(cam, renderer, radius) {
       const out = this.out || (this.out = []), r2 = radius * radius;
       out.length = 0; used = 0;
-      for (let k = 0; k < 7; k++) {
-        const list = k === 0 ? this.mobs : k === 1 ? this.drops : k === 2 ? this.arrows : k === 3 ? this.parts : k === 4 ? this.orbs : k === 5 ? this.primed : this.bobbers;
+      for (let k = 0; k < 8; k++) {
+        const list = k === 0 ? this.mobs : k === 1 ? this.drops : k === 2 ? this.arrows : k === 3 ? this.parts : k === 4 ? this.orbs : k === 5 ? this.primed : k === 6 ? this.bobbers : this.others;
         for (let i = 0; i < list.length; i++) { const e = list[i]; if ((e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 < r2) e.draws(cam, renderer, out); }
       }
       return out;
@@ -1248,7 +1259,7 @@
     // Animals, villagers, guards and dropped items are saved with the world; monsters are not.
     save() {
       return {
-        mobs: this.mobs.filter(m => (!m.def.hostile || m.def.boss) && !m.dead).map(m => [m.type, +m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2), m.hp, +m.yaw.toFixed(2), m.saveExtra()]),
+        mobs: this.mobs.filter(m => (!m.def.hostile || m.def.boss || m.def.persist) && !m.dead).map(m => [m.type, +m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2), m.hp, +m.yaw.toFixed(2), m.saveExtra()]),
         drops: this.drops.map(d => [d.stack.id, d.stack.count, d.stack.dmg || 0, d.stack.ench || 0, +d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2), Math.round(d.age)]),
       };
     }

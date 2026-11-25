@@ -312,6 +312,46 @@
   }
   // An Ashbone Skull set down as a block (three on a T of soul sand summon The Blight).
   defFacing(220, 'SKULL', 'Ashbone Skull', 'ashbone_skull', 'ashbone_face', { shape: 4, opaque: false, solid: true, hard: 1, box: [4, 0, 4, 12, 8, 12], drop: 393, hidden: true, icon: 'ashbone_skull_item' });
+  // ---------------------------------------------------------------- the End ---
+  def(224, 'VOID_STONE', 'Void Stone', 'void_stone', pick(3, 0));
+  def(225, 'VOID_BRICKS', 'Void Stone Bricks', 'void_bricks', pick(3, 0));
+  def(226, 'VIOLITE', 'Violite Block', 'violite', pick(1.5, 0));
+  def(227, 'VIOLITE_PILLAR', 'Violite Pillar', ['violite_pillar_top', 'violite_pillar_top', 'violite_pillar_side'], pick(1.5, 0));
+  for (let k = 0; k < 4; k++) {
+    def(228 + k, k ? null : 'VIOLITE_STAIRS', 'Violite Stairs', 'violite', pick(1.5, 0, { shape: 5, opaque: false, solid: true, atten: 15, base: 228, drop: 228, hidden: k > 0 }));
+    CC.STAIRS[228 + k] = { mat: 226, facing: k }; CC.MODEL[228 + k] = 1;
+  }
+  for (let top = 0; top < 2; top++) {
+    def(232 + top, top ? null : 'VIOLITE_SLAB', 'Violite Slab', 'violite', pick(1.5, 0, { shape: 4, opaque: false, atten: 15, solid: true,
+      box: top ? [0, 8, 0, 16, 16, 16] : [0, 0, 0, 16, 8, 16], base: 232, drop: 232, hidden: !!top }));
+    CC.SLAB[232 + top] = { mat: 226, top, base: 232 }; CC.MODEL[232 + top] = 1;
+  }
+  def(234, 'GLOW_ROD', 'Glow Rod', 'glow_rod', { shape: 4, solid: false, hard: 0, emit: 14, box: [6, 0, 6, 10, 16, 10], icon: 'glow_rod' });
+  // Spire plants (they grow on void stone; their fruit teleports you).
+  def(235, 'SPIRE_STEM', 'Spire Stem', 'spire_stem', { shape: 6, opaque: false, solid: true, hard: 0.4, tool: 'axe', drop: 403 });
+  def(236, 'SPIRE_FLOWER', 'Spire Flower', 'spire_flower', { hard: 0.4, tool: 'axe' });
+  CC.CONNECT[235] = 5;
+  // Void frames: the stronghold's portal ring. 237 + facing (empty), 241 + facing (with an eye).
+  ['frame', 'frame_eye'].forEach((kind, e) => {
+    for (let k = 0; k < 4; k++) {
+      def(237 + e * 4 + k, k ? null : (e ? 'VOID_FRAME_EYE' : 'VOID_FRAME'), 'Void Frame', [e ? 'void_frame_eye' : 'void_frame_top', 'void_stone', 'void_frame_side'],
+        { shape: 4, opaque: false, solid: true, hard: Infinity, emit: e ? 1 : 0, box: [0, 0, 0, 16, 13, 16], drop: 0, hidden: e > 0 || k > 0, base: 237 });
+      CC.MODEL[237 + e * 4 + k] = 1;
+    }
+  });
+  CC.frameInfo = id => ({ facing: (id - 237) & 3, eye: id >= 241 });
+  def(245, 'VOID_PORTAL', 'Void Portal', 'void_portal', { shape: 4, solid: false, emit: 15, hard: Infinity, drop: 0, box: [0, 0, 0, 16, 12, 16], hidden: true, icon: 'void_portal' });
+  def(246, 'GATEWAY', 'Gateway', 'gateway', { opaque: false, solid: false, emit: 15, hard: Infinity, drop: 0, hidden: true });
+  CC.NOTARGET[245] = CC.NOTARGET[246] = 1;
+  def(247, 'WYRM_EGG', 'Wyrm Egg', 'wyrm_egg', { shape: 4, opaque: false, solid: true, hard: 3, emit: 1, box: [2, 0, 2, 14, 15, 14], falls: true, interact: 'egg' });
+  CC.MODEL[247] = 1;
+  def(248, 'STONEBRICK_CRACKED', 'Cracked Stone Bricks', 'stonebrick_cracked', pick(1.5, 0));
+  def(249, 'INFESTED_BRICK', 'Stone Bricks', 'stonebrick', { hard: 0.75, drop: 0, hidden: true });   // hides a Stonemite
+  def(250, 'ELYTRA_STAND', 'Wing Stand', ['stand_top_elytra', 'planks', 'stand_side'], { shape: 4, opaque: false, solid: true, hard: 2, tool: 'axe', box: [1, 0, 1, 15, 12, 15], interact: 'stand', drop: 251, hidden: true });
+  def(251, 'STAND', 'Wing Stand', ['stand_side', 'planks', 'stand_side'], { shape: 4, opaque: false, solid: true, hard: 2, tool: 'axe', box: [1, 0, 1, 15, 12, 15], interact: 'stand' });
+  CC.MODEL[250] = CC.MODEL[251] = 1;
+  def(252, 'SHELL_BOX', 'Shell Box', 'shell_box', { hard: 2, tool: 'pickaxe', interact: 'chest', drop: 0 });
+
   CC.LOGS = new Uint8Array(N);     // tree trunks (leaves stay alive near them)
   for (const id of [7, 22, 193, 196]) CC.LOGS[id] = 1;
   CC.SAPLING_OF = { 8: 73, 23: 74, 24: 75, 194: 195, 197: 198 };    // leaves -> the sapling they drop

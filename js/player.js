@@ -18,17 +18,17 @@
       this.food = 20; this.sat = 5; this.exh = 0;   // hunger, saturation, exhaustion
       this.air = 15;                                // seconds of breath left underwater
       this.knock = 0;                               // knockback time left (less control)
-      this.jumped = false;
+      this.jumped = false; this.crash = false;
       this.fallPeak = 80;
       this.stepDist = 0;
       this.stepped = false;
     }
 
-    collides() { return CC.bodyHits(this.world, this.x, this.y, this.z, HW, HEIGHT); }
+    collides() { return CC.bodyHits(this.world, this.x, this.y, this.z, HW, this.h); }
 
     // Would a block placed at (bx,by,bz) overlap the player?
     overlapsBlock(bx, by, bz) {
-      return bx + 1 > this.x - HW && bx < this.x + HW && by + 1 > this.y && by < this.y + HEIGHT &&
+      return bx + 1 > this.x - HW && bx < this.x + HW && by + 1 > this.y && by < this.y + this.h &&
              bz + 1 > this.z - HW && bz < this.z + HW;
     }
 
@@ -44,7 +44,8 @@
       return false;
     }
 
-    // inp: {fwd, back, left, right, jump, sneak, sprint, canSprint, slow}. Returns fall damage taken.
+    // inp: {fwd, back, left, right, jump, sneak, sprint, canSprint, slow, glideStart, canGlide, levitate, boost}.
+    // Returns fall (or crash) damage taken; this.crash says it was flying into a wall.
     update(dt, inp) {
       const w = this.world;
       this.jumped = false;
@@ -70,16 +71,48 @@
       if (swimming) speed *= this.inLava ? 0.3 : 0.55;
       if (under === B.SOUL_SAND && this.onGround && !this.flying) speed *= 0.45;   // soul sand drags at your feet
       if (this.onLadder) speed = Math.min(speed, 2.2);
+      if (this.h < 1 && !this.gliding && !this.flying) speed = Math.min(speed, 1.3);   // crawling under something after a glide
       if (inp.slow) speed *= 0.35;                  // eating
       if (this.inWeb && !this.flying) { speed *= 0.15; this.vy = Math.max(this.vy, -1); this.fallPeak = this.y; }   // cobwebs hold you
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
       const wx = (mx * c - mz * s) * speed, wz = (-mx * s - mz * c) * speed;
+      // Wings: a jump in mid-air opens them; landing, water or a broken Elytra closes them.
+      if (this.gliding && (this.onGround || swimming || this.flying || this.onLadder || !inp.canGlide)) this.gliding = false;
+      if (!this.gliding && inp.glideStart && inp.canGlide && !this.onGround && !this.flying && !swimming && !this.onLadder && !(inp.levitate > 0)) { this.gliding = true; this.glideAcc = 0; }
+      // Gliding, you're stretched out flat and only 0.6 tall, so you fit through one-block gaps.
+      // Afterwards you stand up as soon as there's room (until then you crawl).
+      const tall = this.gliding ? 0.6 : HEIGHT;
+      if (tall < this.h || (tall > this.h && !CC.bodyHits(w, this.x, this.y, this.z, HW, tall))) this.h = tall;
+      this.eye += ((this.h < 1 ? 0.4 : 1.62) - this.eye) * Math.min(1, dt * 12);   // the view settles smoothly
+      this.eye = Math.min(this.eye, this.h - 0.15);                                  // (never above the top of you)
       const grip = Math.min(1, (this.knock > 0 ? 1.5 : this.flying ? 6 : this.onGround ? 14 : swimming ? 4 : 3) * dt);
       this.knock = Math.max(0, this.knock - dt);
-      this.vx += (wx - this.vx) * grip;
-      this.vz += (wz - this.vz) * grip;
+      if (!this.gliding) {
+        this.vx += (wx - this.vx) * grip;
+        this.vz += (wz - this.vz) * grip;
+      }
 
-      if (this.flying) {
+      if (this.gliding) {
+        // Gliding, worked out 20 times a second as velocities in blocks per tick:
+        // diving trades height for speed, pulling up trades speed back for height,
+        // and you always drift toward where you're looking. A firework pushes you along it.
+        this.glideAcc = (this.glideAcc || 0) + dt;
+        let vx = this.vx / 20, vy = this.vy / 20, vz = this.vz / 20;
+        const f = this.forward(), lx = f[0], ly = f[1], lz = f[2], pitch = -this.pitch;   // pitch > 0 here means looking down
+        while (this.glideAcc >= 0.05) {
+          this.glideAcc -= 0.05;
+          const hl = Math.hypot(lx, lz), hv = Math.hypot(vx, vz), cp = Math.cos(pitch), cp2 = cp * cp;
+          vy += -0.08 + cp2 * 0.06;
+          if (vy < 0 && hl > 0) { const a = vy * -0.1 * cp2; vy += a; vx += lx * a / hl; vz += lz * a / hl; }
+          if (pitch < 0 && hl > 0) { const a = hv * -Math.sin(pitch) * 0.04; vy += a * 3.2; vx -= lx * a / hl; vz -= lz * a / hl; }
+          if (hl > 0) { vx += (lx / hl * hv - vx) * 0.1; vz += (lz / hl * hv - vz) * 0.1; }
+          if (inp.boost > 0) { vx += lx * 0.1 + (lx * 1.5 - vx) * 0.5; vy += ly * 0.1 + (ly * 1.5 - vy) * 0.5; vz += lz * 0.1 + (lz * 1.5 - vz) * 0.5; }
+          vx *= 0.99; vy *= 0.98; vz *= 0.99;
+        }
+        this.vx = vx * 20; this.vy = vy * 20; this.vz = vz * 20;
+      } else if (inp.levitate > 0 && !this.flying) {
+        this.vy += (1 - this.vy) * Math.min(1, dt * 4);            // floating up, a block a second
+      } else if (this.flying) {
         const wy = ((inp.jump ? 1 : 0) - (inp.sneak ? 1 : 0)) * speed * 0.8;
         this.vy += (wy - this.vy) * Math.min(1, 8 * dt);
       } else if (swimming) {
@@ -104,12 +137,18 @@
         if (!this.groundAt(this.x + mdx, this.z)) { mdx = 0; this.vx = 0; }
         if (!this.groundAt(this.x + mdx, this.z + mdz)) { mdz = 0; this.vz = 0; }
       }
+      const hBefore = Math.hypot(this.vx, this.vz);
       const wall = this.move(mdx, this.vy * dt, mdz, wasGround);
       this.wallHit = wall;
       if (wall && swimming && inp.jump) this.vy = Math.max(this.vy, 6.5);    // climb out of water
       if (this.onGround && this.flying) this.flying = false;
 
       let damage = 0;
+      if (this.gliding && wall) {                                   // flying into a wall hurts, the faster the worse
+        const lost = (hBefore - Math.hypot(this.vx, this.vz)) / 20 * 10 - 3;
+        if (lost > 0) { damage = Math.floor(lost); this.crash = true; }
+      }
+      if (this.gliding) this.fallPeak = this.y;
       if (this.flying || this.inWater || this.inLava || this.onLadder) this.fallPeak = this.y;
       else if (this.onGround) {
         const fell = this.fallPeak - this.y;
@@ -176,7 +215,8 @@
       if (actx.state === 'suspended') actx.resume();
       const p = { dig: [900, 0.16, 0.35], place: [420, 0.1, 0.4], step: [600, 0.06, 0.1], hurt: [240, 0.25, 0.5], pop: [1600, 0.07, 0.2], click: [1900, 0.035, 0.12],
         eat: [1300, 0.09, 0.3], hit: [520, 0.12, 0.5], tool: [2600, 0.3, 0.4], mobhurt: [760, 0.16, 0.4], grunt: [170, 0.35, 0.35], fizz: [3200, 0.35, 0.18],
-        boom: [220, 1.5, 1.0], bow: [2600, 0.14, 0.35], hiss: [6500, 1.5, 0.14], moan: [150, 2.4, 0.35], lavapop: [1100, 0.1, 0.3] }[kind];
+        boom: [220, 1.5, 1.0], bow: [2600, 0.14, 0.35], hiss: [6500, 1.5, 0.14], moan: [150, 2.4, 0.35], lavapop: [1100, 0.1, 0.3],
+        teleport: [2400, 0.45, 0.3], scream: [4800, 0.9, 0.22], roar: [110, 2.6, 0.7] }[kind];
       const src = actx.createBufferSource(), filter = actx.createBiquadFilter(), gain = actx.createGain();
       src.buffer = noise;
       filter.type = 'lowpass';

@@ -14,8 +14,8 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  const copy = s => s ? Object.assign({ id: s.id, count: s.count, dmg: s.dmg || 0 }, s.ench ? { ench: Object.assign({}, s.ench) } : {}) : null;
-  const same = (a, b) => !!a && !!b && a.id === b.id && (a.dmg || 0) === (b.dmg || 0) && !a.ench && !b.ench;
+  const copy = s => s ? Object.assign({ id: s.id, count: s.count, dmg: s.dmg || 0 }, s.ench ? { ench: Object.assign({}, s.ench) } : {}, s.box ? { box: s.box.map(b => b && Object.assign({}, b)) } : {}) : null;
+  const same = (a, b) => !!a && !!b && a.id === b.id && (a.dmg || 0) === (b.dmg || 0) && !a.ench && !b.ench && !a.box && !b.box;
   const max = s => CC.maxStack(s.id);
 
   // A slot is a little object with get()/set() plus rules about what it accepts.
@@ -387,7 +387,7 @@
         } else if (k === 'chest') {
           label('Chest');
           const g = p.appendChild(el('div', 'slots g9'));
-          this.chestSlots = this.tile.slots.map((_, i) => arraySlot(this.tile.slots, i, { group: 'chest' }));
+          this.chestSlots = this.tile.slots.map((_, i) => arraySlot(this.tile.slots, i, { group: 'chest', accept: s => !(this.tile.shell && s && s.id === CC.B.SHELL_BOX) }));   // no shell box inside a shell box
           for (const s of this.chestSlots) add(g, s);
         }
         playerRows(true);

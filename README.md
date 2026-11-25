@@ -17,12 +17,12 @@ That's it. There is nothing to install or build.
 | --- | --- |
 | W A S D | Move |
 | Mouse | Look around |
-| Space | Jump / swim up / fly up |
+| Space | Jump / swim up / fly up; in mid-air with an Elytra on, open your wings and glide |
 | Shift | Sneak (won't walk off edges) / fly down |
 | Double-tap W, or hold R | Sprint |
 | Double-tap Space | Toggle flying (Creative) |
 | Left click | Break block / attack |
-| Right click | Place block; open a table, furnace, chest or door; sleep in a bed; till, plant, use a bucket; put on armour |
+| Right click | Place block; open a table, furnace, chest or door; sleep in a bed; till, plant, use a bucket; put on armour; throw a Void Pearl or Seeker Eye; fire a rocket (a boost while gliding) |
 | Right click a mob | Trade with a settler, tame or sit a wolf, feed or breed animals, shear sheep |
 | Hold right click | Eat, draw a bow (release to shoot), or raise a shield |
 | Middle click | Pick the block you are looking at |
@@ -51,6 +51,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - dungeons: mossy cobblestone rooms deep underground with a monster spawner and one or two chests
   - desert temples: sandstone pyramids with a hidden room under the floor holding four chests (careful: there's TNT under it)
   - mineshafts: long tunnels propped with wooden beams, with cobwebs and the occasional chest
+  - strongholds: nine buried stone-brick mazes (three 500-750 blocks from the middle of the world, six more further out) with corridors, a crossing, a library full of bookshelves and cobwebs, storerooms, and the portal room; some of the bricks hide Stonemites
   - each chest's loot is rolled the first time you open it
 - **Modes:** **Creative** (every block and item, flight, instant breaking) and **Survival**
 - **Survival:**
@@ -104,7 +105,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
 - **Fishing:** cast a rod into water, wait for the float to dip, then reel in for fish (cook them), the odd bit of junk, or treasure
 - **Boats:** place one on water, right-click to get in, steer with W/A/S/D, sneak to get out
 - **Maps, compass and clock:** a map fills in as you explore the area it covers; hold a compass to find your way home, or a clock to see the time of day underground
-- **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, cloth and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack never goes out)
+- **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, cloth and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack or bedrock never goes out)
 - **The Nether:**
   - build an obsidian frame (4 wide, 5 tall, corners optional; up to 23x23) and light the inside with flint and steel to make a portal
   - stand in it for 4 seconds to travel; every block in the Nether is 8 blocks in the overworld, and the game reuses or builds a matching portal on the other side
@@ -124,8 +125,29 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - it circles above you firing withering skulls from all three heads, and smashes out of anything that traps it
   - at half health its bones harden and arrows glance off; finish it up close
   - a health bar shows at the top of the screen; it drops a Blight Star
-- **Blocks and items:** 114 blocks and 135 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 142 recipes
-- **Achievements:** 45, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding treasure, fishing and sailing
+- **The End:**
+  - **Getting there:** craft Seeker Eyes (Void Pearl + Cinder Essence) and throw them: each flies about 12 blocks toward the nearest stronghold and drops (one in five shatters). Follow them, dig down, find the portal room, and set an eye in each of the twelve Void Frames around the lava pool to open the portal
+  - **Arrival:** you land on an obsidian platform beside the main island, a floating mass of void stone over an endless void (fall in and you're gone), under a dark violet sky scattered with stars
+  - **The main island:** ten obsidian pillars of different heights, each crowned with a Void Crystal (the two shortest caged in iron bars), around the bedrock fountain in the middle
+  - **The Void Wyrm** (boss): circles the pillars, swoops to spit balls of acid that leave burning clouds on the ground, charges straight at you, and lands on the fountain to breathe acid. Its wings knock you flying and it smashes through anything you build (except void stone, obsidian, bedrock and iron bars)
+    - the crystals heal it with a beam: shoot them first (they explode when hit)
+    - when it dies it rises in a burst of light, drops a shower of experience, and the fountain becomes the portal home; the first time, the Wyrm Egg appears on top of it (it hops away if you hit it, so knock it onto a torch to collect it); a gateway to the outer islands opens nearby
+    - place four Void Crystals (glass, a Seeker Eye and a Weeper Tear) on the edge of the exit portal to call it back; the pillars are rebuilt and get fresh crystals
+    - the first time you go home after beating it, a closing poem and the credits roll (any key skips them)
+  - **Gateways:** throw a Void Pearl into one (or fly in) to travel 1,000-odd blocks out to the outer islands; a gateway back is built where you land
+  - **The outer islands:** spire plants that grow in branching stalks of purple fruit (eat a fruit and it teleports you a short way; cook it into popped fruit to craft violite blocks, pillars, stairs, slabs and glow rods)
+  - **End cities** (common: about one per 176x176 blocks of island): violite towers with spiral stairs, a crowned room on top, a bridge to a side room hanging over the void, glow rods, and loot chests with enchanted gear; more than half have a **ship** moored beside them with the **Elytra** on a stand in its cabin
+  - **Shellkin** guard the cities: they sit still inside their shells (which shrug off most damage), open up and fire slow homing bullets; a hit makes you float upward for 10 seconds (and fall when it wears off). Knock bullets out of the air with a swing. They drop shells for Shell Boxes, which keep their contents when broken (one per slot)
+  - **Voidwalkers:** tall, dark wanderers of the End (and, rarely, the overworld at night). Leave them alone and they leave you alone, but look one in the eye and it screams and comes for you. They teleport around, dodge arrows, take damage from water, carry blocks off in the overworld (and drop them when they die), and drop Void Pearls
+  - **Stonemites:** tiny pests from the stronghold spawner and its infested bricks (and, now and then, from a thrown pearl)
+  - **Void Pearls:** throw one and you land where it lands (taking a little damage)
+- **Elytra:** wear it in the chest slot, jump off something high, and press Space in mid-air to open your wings
+  - look down to dive and gain speed; look up to trade speed for height; the speed you can carry is real momentum, so pull up before the ground
+  - stretched out flat you're only 0.6 blocks tall, so you can fly through one-block gaps; land somewhere low and you crawl until there's room to stand
+  - fireworks (paper + blast powder, three at a time) give a burst of thrust in the direction you're looking
+  - flying into a wall too fast hurts; it wears out with use (one point a second in the air), and Unbreaking helps
+- **Blocks and items:** 128 blocks and 146 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 153 recipes
+- **Achievements:** 52, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding a stronghold, beating the Void Wyrm, claiming its egg, finding an end city and an Elytra, and gliding
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
 - **Shaders** (Options > Video, on by default; Off gives the classic look):
   - real-time shadows from the sun and moon, including leaves, mobs and players
@@ -136,7 +158,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - film-style tone mapping, a light vignette and anti-aliasing
   - Ultra draws sharper, longer shadows (needs a stronger graphics card)
 - **Options:** FOV, sensitivity, volume, difficulty, render distance, brightness, GUI scale, performance settings and rebindable keys
-- **Saving:** your world saves automatically in the browser (one world at a time); only chunks you changed are rewritten
+- **Saving:** your world saves automatically in the browser (one world at a time), all three dimensions; only chunks you changed are rewritten
 - **Performance:** press F3 to see what limits the frame rate; Auto resolution (Options > Video) lowers sharpness when the graphics card can't keep up; with shaders on, the shadow map is reused for a few frames instead of being redrawn every frame (about half the drawing work), and terrain loading takes less time per frame when the game is already running slowly
 
 ## How the code is organised
@@ -155,11 +177,14 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/structures.js` | Dungeons, desert temples, mineshafts and the loot in their chests |
 | `js/world.js` | Chunk storage, terrain, biomes and trees |
 | `js/nether.js` | Nether terrain and fortress generation |
+| `js/stronghold.js` | Strongholds: where they are, their rooms, and the portal room |
+| `js/end.js` | The End: islands, pillars, the fountain, spire plants and end cities |
 | `js/mesher.js` | Lighting, and turning blocks into triangles |
 | `js/fx.js` | Shader effects: shadow map, bloom, sun rays, tone mapping, anti-aliasing |
 | `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item (classic and shader versions) |
 | `js/player.js` | Player movement, ray-casting (aiming), sound effects |
 | `js/entities.js` | Mobs (models, AI, spawning, breeding, taming), arrows, particles and dropped items |
+| `js/endmobs.js` | The End's creatures (Voidwalkers, Stonemites, Shellkin, crystals, the Void Wyrm) and thrown pearls, eyes, bullets, acid and rockets |
 | `js/inventory.js` | Inventory, crafting table, furnace, chest and creative screens |
 | `js/game.js` | Menus, options, input, survival rules, mining and combat, saving, main loop |
 | `css/style.css` | Menus, HUD and inventory styling |

@@ -192,6 +192,7 @@
       this.plants(chunk);
       CC.Villages.build(this, chunk);
       CC.Structures.build(this, chunk);
+      CC.Strongholds.build(this, chunk);
     }
 
     ores(chunk) {
@@ -273,17 +274,21 @@
   // --------------------------------------------------------------- world ---
   CC.World = class {
     // edits: Map(chunkKey -> Map(blockIndex -> id)) - every change the player made.
-    // kind: 'overworld' (default) or 'nether'
+    // kind: 'overworld' (default), 'nether' or 'end'
     constructor(seed, edits, kind) {
       this.seed = seed;
       this.kind = kind || 'overworld';
-      this.gen = this.kind === 'nether' ? new CC.NetherGenerator(seed) : new CC.Generator(seed);
+      this.gen = this.kind === 'nether' ? new CC.NetherGenerator(seed) : this.kind === 'end' ? new CC.EndGenerator(seed) : new CC.Generator(seed);
       this.chunks = new Map();
       this.edits = edits || new Map();
       this.crops = new Map();  // "x,y,z" -> [x, y, z] for every crop block in loaded chunks (they grow over time)
       this.fires = new Map();     // "x,y,z" -> [x, y, z] fire blocks (they burn out or spread)
       this.spawners = new Map();  // "x,y,z" -> [x, y, z] mob spawners
       this.loot = new Map();      // "x,y,z" -> loot table, for chests in dungeons, temples and mineshafts (filled when first opened)
+      this.spawnerTypes = new Map();   // "x,y,z" -> the mob a structure's spawner makes (otherwise it's chosen by place)
+      this.spawnQueue = [];        // [type, x, y, z, key]: mobs a structure was built with, added when their chunk loads
+      this.queued = new Set();     // keys already waiting in spawnQueue (a chunk that reloads doesn't add them twice)
+      this.spawned = new Set();    // keys of those that have already been added (saved, so they don't come back)
       this.dirtyEdits = new Set();   // chunk keys whose edits changed since the last save
       this.urgent = [];        // chunks to re-mesh right away after an edit
       this.changed = false;    // something needs saving
@@ -340,6 +345,9 @@
       this.gen.generate(c);
       const e = this.edits.get(CC.chunkKey(cx, cz));
       if (e) for (const [i, id] of e) { c.blocks[i] = id; if (CC.CROP[id] || id === CC.B.FIRE || id === CC.B.SPAWNER) (c.crops || (c.crops = [])).push(i); }
+      const at = i => (cx * 16 + (i & 15)) + ',' + (i >> 8) + ',' + (cz * 16 + ((i >> 4) & 15));
+      for (const [i, type] of c.spawnerTypes || []) this.spawnerTypes.set(at(i), type);
+      for (const [type, x, y, z] of c.spawns || []) { const k = type + '@' + x + ',' + y + ',' + z; if (!this.spawned.has(k) && !this.queued.has(k)) { this.queued.add(k); this.spawnQueue.push([type, x, y, z, k]); } }
       for (const [i, table] of c.loot || []) this.loot.set((cx * 16 + (i & 15)) + ',' + (i >> 8) + ',' + (cz * 16 + ((i >> 4) & 15)), table);
       for (const i of c.crops || []) {
         const x = cx * 16 + (i & 15), y = i >> 8, z = cz * 16 + ((i >> 4) & 15);

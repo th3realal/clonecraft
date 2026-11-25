@@ -298,3 +298,11 @@ h2.death { font-size: 2.6rem; margin-bottom: 0.2rem; text-shadow: 0.2rem 0.2rem 
 .screen.title > * { animation: rise 0.3s var(--ease) both; }
 .screen.title > *:nth-child(2) { animation-delay: 0.05s; }
 .screen.title > *:nth-child(3) { animation-delay: 0.1s; }
+
+/* ------------------------------------------------------------- credits */
+#credits { justify-content: flex-start; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #1c1028 0%, #07040b 75%); cursor: pointer; }
+#credits-roll { width: min(40rem, 92vw); text-align: center; padding-top: 100vh; animation: credits-roll 75s linear both; }
+#credits-roll h2 { font-size: 1.6rem; color: #e6d4ff; }
+#credits-roll p { margin: 0 0 1.6rem; font-size: 1.05rem; line-height: 1.7; color: #eae4f2; text-shadow: 0.1rem 0.1rem 0 #000; }
+#credits-roll .credits-gap { margin-top: 3rem; }
+@keyframes credits-roll { from { transform: translateY(0); } to { transform: translateY(-100%); } }

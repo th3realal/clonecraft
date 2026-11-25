@@ -110,6 +110,15 @@
   item(396, 'GOLD_NUGGET', 'Gold Nugget', 'gold_nugget');
   item(397, 'FIRE_CHARGE', 'Fire Charge', 'fire_charge');
   item(398, 'BLIGHT_STAR', 'Blight Star', 'blight_star');
+  // The End
+  item(399, 'VOID_PEARL', 'Void Pearl', 'void_pearl', { stack: 16 });                 // throw it to teleport where it lands
+  item(400, 'SEEKER_EYE', 'Seeker Eye', 'seeker_eye');                                // flies toward the nearest stronghold
+  item(401, 'ELYTRA', 'Elytra', 'elytra', { stack: 1, armor: { slot: 1, points: 0, tough: 0, dur: 432, mat: 'elytra' } });
+  item(402, 'FIREWORK', 'Firework Rocket', 'firework');                               // a boost while gliding
+  item(403, 'SPIRE_FRUIT', 'Spire Fruit', 'spire_fruit', { food: [4, 2.4] });         // eating it teleports you a short way
+  item(404, 'POPPED_FRUIT', 'Popped Spire Fruit', 'popped_fruit');
+  item(405, 'SHELL', 'Shellkin Shell', 'shell');
+  item(406, 'VOID_CRYSTAL', 'Void Crystal', 'void_crystal');
   item(318, 'SHIELD', 'Shield', 'shield', { stack: 1, tool: { kind: 'shield', tier: -1, speed: 1, dur: 336, damage: 1 } });
   // Armour: ids 340-355. slot 0 helmet, 1 chestplate, 2 leggings, 3 boots.
   //   points = armour icons (half each), tough = extra protection from big hits
@@ -135,7 +144,7 @@
 
   // ------------------------------------------------------------- helpers ---
   CC.itemName = id => id >= 256 ? CC.ITEMS[id].name : CC.blockNames[id];
-  CC.maxStack = id => id >= 256 ? CC.ITEMS[id].stack : 64;
+  CC.maxStack = id => id >= 256 ? CC.ITEMS[id].stack : id === CC.B.SHELL_BOX ? 1 : 64;   // shell boxes don't stack
   CC.toolOf = id => id >= 256 ? CC.ITEMS[id].tool : null;
   CC.foodOf = id => id >= 256 ? CC.ITEMS[id].food : null;
   CC.armorOf = id => id >= 256 ? CC.ITEMS[id].armor : null;
@@ -290,6 +299,20 @@
     CC.RECIPES.push({ pattern: ['TTT', 'TDT', 'TTT'], key: { T: [B.TERRACOTTA], D: [D(c)] }, out: [t, 8] });
   }
   CC.SMELT[B.CLAY] = B.TERRACOTTA;
+  CC.SMELT[403] = 404;
+  CC.RECIPES.push(
+    { shapeless: [[CC.I.VOID_PEARL], [CC.I.CINDER_ESSENCE]], out: [CC.I.SEEKER_EYE, 1] },
+    { pattern: ['SS', 'SS'], key: { S: [B.VOID_STONE] }, out: [B.VOID_BRICKS, 4] },
+    { pattern: ['PP', 'PP'], key: { P: [CC.I.POPPED_FRUIT] }, out: [B.VIOLITE, 4] },
+    { pattern: ['S', 'S'], key: { S: [B.VIOLITE_SLAB] }, out: [B.VIOLITE_PILLAR, 1] },
+    { pattern: ['M..', 'MM.', 'MMM'], key: { M: [B.VIOLITE] }, out: [B.VIOLITE_STAIRS, 4] },
+    { pattern: ['MMM'], key: { M: [B.VIOLITE] }, out: [B.VIOLITE_SLAB, 6] },
+    { pattern: ['R', 'P'], key: { R: [CC.I.CINDER_ROD], P: [CC.I.POPPED_FRUIT] }, out: [B.GLOW_ROD, 4] },
+    { shapeless: [[CC.I.PAPER], [CC.I.BLAST_POWDER]], out: [CC.I.FIREWORK, 3] },
+    { pattern: ['GGG', 'GEG', 'GTG'], key: { G: [B.GLASS], E: [CC.I.SEEKER_EYE], T: [CC.I.WEEPER_TEAR] }, out: [CC.I.VOID_CRYSTAL, 1] },
+    { pattern: ['S', 'C', 'S'], key: { S: [CC.I.SHELL], C: [B.CHEST] }, out: [B.SHELL_BOX, 1] },
+    { pattern: ['PPP', 'P.P'], key: { P: [B.PLANKS] }, out: [B.STAND, 1] },
+  );
   CC.RECIPES.push(
     { pattern: ['NNN', 'NNN', 'NNN'], key: { N: [CC.I.GOLD_NUGGET] }, out: [CC.I.GOLD, 1] },
     { pattern: ['.B.', 'COC', 'OOO'], key: { B: [CC.I.BOOK], C: [CC.I.CRYSTAL], O: [B.OBSIDIAN] }, out: [B.ENCHANT_TABLE, 1] },
@@ -356,14 +379,14 @@
       B.OAK_SLAB, B.COBBLE_SLAB, B.STONE_SLAB, B.STONEBRICK_SLAB, B.BRICK_SLAB, B.SANDSTONE_SLAB, B.NETHER_BRICK_SLAB,
       B.FENCE, B.GATE, B.NETHER_FENCE, B.COBBLE_WALL, B.LAMP, B.TORCH, B.BOOKSHELF, ...CC.CLOTHS,
       B.TERRACOTTA, B.TERRACOTTA_WHITE, B.TERRACOTTA_LIGHT_GRAY, B.TERRACOTTA_YELLOW, B.TERRACOTTA_ORANGE, B.TERRACOTTA_RED, B.TERRACOTTA_BROWN,
-      B.TABLE, B.FURNACE, B.CHEST, B.ENCHANT_TABLE, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
+      B.TABLE, B.FURNACE, B.CHEST, B.ENCHANT_TABLE, B.SHELL_BOX, B.STAND, B.VOID_STONE, B.VOID_BRICKS, B.VIOLITE, B.VIOLITE_PILLAR, B.VIOLITE_STAIRS, B.VIOLITE_SLAB, B.GLOW_ROD, B.STONEBRICK_CRACKED, B.VOID_FRAME, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
     Nature: [B.GRASS, B.DIRT, B.SAND, B.RED_SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.TEAK_LEAVES, B.SUN_LEAVES, B.CACTUS,
       B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_BLUE, B.FLOWER_WHITE, B.FLOWER_PINK, B.TALLGRASS, B.DEAD_BUSH, B.SUGAR_CANE, B.VINES, B.LILY_PAD, B.COBWEB,
-      B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.TEAK_SAPLING, B.SUN_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER,
+      B.SPIRE_STEM, B.SPIRE_FLOWER, B.WYRM_EGG, B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.TEAK_SAPLING, B.SUN_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER,
       B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
-    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 397, 318, 313, 314, 315, 386, 382, 383, 384, 389],
+    Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 397, 401, 402, 318, 313, 314, 315, 386, 382, 383, 384, 389],
     Armour: Array.from({ length: 16 }, (_, i) => 340 + i),
-    Items: [360, 361, 362, 363, 391, 392, 393, 398, 394, 395, 396, 397, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 380, 381, 390, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 387, 388, 270,
+    Items: [399, 400, 403, 404, 405, 406, 360, 361, 362, 363, 391, 392, 393, 398, 394, 395, 396, 397, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 380, 381, 390, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 387, 388, 270,
       ...Array.from({ length: 16 }, (_, i) => 364 + i)],
     Mobs: Object.values(CC.EGGS),
   };
