@@ -14,8 +14,8 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  const copy = s => s ? { id: s.id, count: s.count, dmg: s.dmg || 0 } : null;
-  const same = (a, b) => !!a && !!b && a.id === b.id && (a.dmg || 0) === (b.dmg || 0);
+  const copy = s => s ? Object.assign({ id: s.id, count: s.count, dmg: s.dmg || 0 }, s.ench ? { ench: Object.assign({}, s.ench) } : {}) : null;
+  const same = (a, b) => !!a && !!b && a.id === b.id && (a.dmg || 0) === (b.dmg || 0) && !a.ench && !b.ench;
   const max = s => CC.maxStack(s.id);
 
   // A slot is a little object with get()/set() plus rules about what it accepts.
@@ -48,7 +48,7 @@
     open(kind, tile) {
       this.kind = kind; this.tile = tile || null;
       this.gw = kind === 'table' ? 3 : 2;
-      this.grid = new Array(kind === 'trade' ? 2 : this.gw * this.gw).fill(null);
+      this.grid = new Array(kind === 'trade' ? 2 : kind === 'enchant' ? 1 : this.gw * this.gw).fill(null);
       this.sel = 0;
       this.build();
     }
@@ -69,7 +69,7 @@
     }
     throwCursor(one) {
       if (one) {
-        this.ctx.drop({ id: this.cursor.id, count: 1, dmg: this.cursor.dmg });
+        this.ctx.drop(Object.assign(copy(this.cursor), { count: 1 }));
         if (!--this.cursor.count) this.cursor = null;
       } else { this.ctx.drop(this.cursor); this.cursor = null; }
       this.refresh();
@@ -95,7 +95,7 @@
       for (const sl of slots) {
         if (stack && !sl.get() && sl.accept(stack) && !sl.output) {
           const k = Math.min(stack.count, max(stack));
-          sl.set({ id: stack.id, count: k, dmg: stack.dmg || 0 });
+          sl.set(Object.assign(copy(stack), { count: k }));
           stack.count -= k;
           if (!stack.count) stack = null;
         }
@@ -134,11 +134,11 @@
         if (button === 2) {
           if (!c && s) {                                     // pick up half
             const half = Math.ceil(s.count / 2);
-            this.cursor = { id: s.id, count: half, dmg: s.dmg || 0 };
+            this.cursor = Object.assign(copy(s), { count: half });
             s.count -= half;
             if (!s.count) slot.set(null);
           } else if (c && !s && slot.accept(c)) {            // place one
-            slot.set({ id: c.id, count: 1, dmg: c.dmg || 0 }); c.count--;
+            slot.set(Object.assign(copy(c), { count: 1 })); c.count--;
           } else if (c && same(s, c) && s.count < max(s)) {
             s.count++; c.count--;
           } else if (c && s && slot.accept(c)) {
@@ -166,6 +166,7 @@
       const armor = CC.armorOf(s.id);
       if (player && armor && this.armorSlots && !this.armorSlots[armor.slot].get()) targets = [this.armorSlots[armor.slot]];   // shift-click armour to wear it
       else if (player && this.kind === 'chest') targets = this.chestSlots;
+      else if (player && this.kind === 'enchant' && CC.enchantable(s)) targets = [this.enchSlot];
       else if (player && this.kind === 'furnace' && CC.SMELT[s.id] !== undefined) targets = [this.furnaceSlots[0]];
       else if (player && this.kind === 'furnace' && CC.FUEL[s.id]) targets = [this.furnaceSlots[1]];
       else if (player) targets = this.playerSlots().filter(t => (slot.index < 9) !== (t.index < 9));
@@ -373,6 +374,16 @@
           add(pay, arraySlot(this.grid, 1, { group: 'grid' }));
           row.appendChild(el('div', 'arrow'));
           add(row, { result: true, get: () => { const o = this.tradeMatch(); return o ? { id: o.out[0], count: o.out[1] } : null; } }, 'big');
+        } else if (k === 'enchant') {
+          // Enchanting: the item on the left, three offers on the right (cost in levels).
+          const wrap = top.appendChild(el('div', 'enchant'));
+          const left = wrap.appendChild(el('div', 'col'));
+          label('Enchant', left);
+          this.enchSlot = arraySlot(this.grid, 0, { group: 'grid', accept: s => CC.enchantable(s) });
+          add(left.appendChild(el('div', 'slots g1')), this.enchSlot, 'big');
+          left.appendChild(el('div', 'hint', this.tile.shelves + ' bookshelves'));
+          this.offersEl = wrap.appendChild(el('div', 'offers ench'));
+          this.offersKey = null;
         } else if (k === 'chest') {
           label('Chest');
           const g = p.appendChild(el('div', 'slots g9'));
@@ -427,6 +438,7 @@
       let h = '<img alt="" src="' + CC.icon(s.id) + '">';
       if (s.count > 1) h += '<span class="n">' + s.count + '</span>';
       const dur = CC.durOf(s.id);
+      if (s.ench) h += '<i class="glint"></i>';
       if (dur && s.dmg > 0) {
         const left = 1 - s.dmg / dur;
         h += '<i class="dur"><b style="width:' + (left * 100).toFixed(0) + '%;background:hsl(' + (left * 120).toFixed(0) + ',90%,48%)"></b></i>';
@@ -436,10 +448,11 @@
     refresh() {
       if (!this.kind) return;
       for (const v of this.views) {
-        const s = v.slot.get(), key = s ? s.id + ':' + s.count + ':' + (s.dmg || 0) : '';
+        const s = v.slot.get(), key = s ? s.id + ':' + s.count + ':' + (s.dmg || 0) + (s.ench ? ':e' + Object.keys(s.ench).join() : '') : '';
         if (v.key !== key) { v.key = key; v.el.innerHTML = this.slotHTML(s); }
       }
       this.cursorEl.innerHTML = this.slotHTML(this.cursor);
+      if (this.kind === 'enchant') this.drawOffers();
       this.place();
       this.showTip();
       this.ctx.changed();
@@ -457,6 +470,7 @@
       const t = CC.toolOf(s.id), f = CC.foodOf(s.id), a = CC.armorOf(s.id);
       if (t && t.aspeed) lines.push(t.damage + ' attack damage', t.aspeed + ' attack speed');
       if (a) lines.push('+' + a.points + ' armour' + (a.tough ? ', +' + a.tough + ' toughness' : ''));
+      if (s.ench) for (const k in s.ench) lines.push(CC.enchName(k, s.ench[k]));
       if (t || a) lines.push('Durability: ' + (CC.durOf(s.id) - (s.dmg || 0)) + ' / ' + CC.durOf(s.id));
       if (f) lines.push('Restores ' + f[0] / 2 + ' hunger');
       if (CC.FUEL[s.id] && this.kind === 'furnace') lines.push('Fuel: smelts ' + CC.FUEL[s.id] / CC.SMELT_TIME + ' items');
@@ -465,6 +479,29 @@
       lines.slice(1).forEach((l, i) => { this.tip.children[i + 1].textContent = l; });
       this.tip.classList.remove('hidden');
       this.place();
+    }
+
+    // The three enchanting offers for the item on the table.
+    drawOffers() {
+      const s = this.grid[0], level = this.ctx.level(), seed = this.ctx.enchSeed();
+      const key = (s ? s.id + ':' + (s.ench ? 'e' : '') : '') + '|' + level + '|' + seed;
+      if (key === this.offersKey) return;
+      this.offersKey = key;
+      const box = this.offersEl;
+      box.innerHTML = '';
+      const offers = s && CC.enchantable(s) ? CC.enchOffers(s, this.tile.shelves, seed) : [];
+      for (let i = 0; i < 3; i++) {
+        const o = offers[i], free = this.ctx.mode() === 'creative';
+        const ok = o && (free || level >= o.cost);
+        const b = box.appendChild(el('button', 'offer' + (ok ? '' : ' out')));
+        if (o) {
+          const names = Object.keys(o.ench).map(k => CC.enchName(k, o.ench[k]));
+          b.innerHTML = '<span class="ename"></span><b class="lvl">' + o.cost + '</b>';
+          b.firstChild.textContent = names[0] + (names.length > 1 ? ' . . .' : '');
+          b.title = names.join(', ') + '\nNeeds level ' + o.cost + ', costs ' + o.pay + ' level' + (o.pay > 1 ? 's' : '');
+          b.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); if (ok && this.grid[0]) { this.ctx.enchant(this.grid[0], o); this.offersKey = null; this.refresh(); } };
+        }
+      }
     }
 
     // Called every frame while open (the furnace keeps working while you watch).
@@ -491,7 +528,7 @@
         const s = this.hover.get();
         if (s) {
           const n = all ? s.count : 1;
-          this.ctx.drop({ id: s.id, count: n, dmg: s.dmg || 0 });
+          this.ctx.drop(Object.assign(copy(s), { count: n }));
           s.count -= n;
           if (!s.count) this.hover.set(null);
           this.refresh();

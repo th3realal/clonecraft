@@ -274,3 +274,27 @@ h2.death { font-size: 2.6rem; margin-bottom: 0.2rem; text-shadow: 0.2rem 0.2rem 
 
 /* Withering (from an Ashbone's hit): the hearts turn black while it lasts. */
 #hud.withered #hearts { filter: grayscale(1) brightness(0.35) contrast(1.4); }
+
+/* Enchanting table screen, and the shimmer on enchanted items. */
+.inv .enchant { display: flex; gap: 0.8rem; align-items: flex-start; }
+.inv .enchant .hint { font-size: 0.7rem; color: #3f3f3f; margin-top: 0.3rem; }
+.inv .offers.ench { width: 14rem; overflow: visible; }
+.inv .offers.ench .offer { justify-content: space-between; font-size: 0.75rem; color: #2b1d3a; }
+.inv .offers.ench .ename { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv .offers.ench .lvl { color: #2f8a2f; text-shadow: 0 1px 0 #cfe; }
+.slot .glint, #cursor-item .glint { position: absolute; inset: 0.12rem; pointer-events: none; mix-blend-mode: screen;
+  background: linear-gradient(115deg, transparent 20%, rgba(170, 90, 255, 0.55) 40%, transparent 55%, rgba(170, 90, 255, 0.35) 75%, transparent 90%);
+  background-size: 250% 250%; animation: glint 3s linear infinite; }
+@keyframes glint { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+/* Boss health bar at the top of the screen. */
+#bossbar { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); width: 24rem; text-align: center; pointer-events: none; }
+#boss-name { color: #fff; font-size: 0.9rem; text-shadow: 0.1rem 0.1rem 0 #3f3f3f; margin-bottom: 0.25rem; }
+#bossbar .track { height: 0.5rem; background: #2a0d2e; box-shadow: 0 0 0 0.13rem rgba(0, 0, 0, 0.8); }
+#boss-fill { height: 100%; width: 100%; background: linear-gradient(#d34cff, #7a1ea8); transition: width 0.2s; }
+#bossbar.armored #boss-fill { background: linear-gradient(#e7c6ff, #8b5aa8); }
+
+/* The title menu and its buttons fade and rise into place. */
+.screen.title > * { animation: rise 0.3s var(--ease) both; }
+.screen.title > *:nth-child(2) { animation-delay: 0.05s; }
+.screen.title > *:nth-child(3) { animation-delay: 0.1s; }

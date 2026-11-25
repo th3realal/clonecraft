@@ -121,8 +121,8 @@ void main() {
   vec3 c = alb * light + alb * vMat.y * smoothstep(0.45, 0.85, bright) * 3.0;   // glowing blocks shine past white (bloom)
   c = mix(c, vec3(0.7, 0.01, 0.0) * max(0.15, light.r), uHurt * 0.6);
   c = mix(c, vec3(1.0), uFlash * 0.6);
-  if (vWater > 0.5 && uUnder < 0.5) {
-    vec3 N = n.y > 0.5 ? waterNormal(vPos.xz + uCamMod.xz) : n;
+  if (vWater > 0.5 && uUnder < 0.5 && n.y > 0.5) {               // the surface: clear, rippled, reflective
+    vec3 N = waterNormal(vPos.xz + uCamMod.xz);
     float cosv = clamp(dot(-dir, N), 0.0, 1.0);
     float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
     vec3 R = reflect(dir, N);
@@ -133,14 +133,15 @@ void main() {
     vec2 duv = suv + N.xz * 0.05 / (1.0 + dist * 0.08);
     float under = lin(texture(uDepthCopy, duv).r);
     if (under < here.x) { duv = suv; under = lin(texture(uDepthCopy, suv).r); }
-    float thick = max(under - here.x, 0.0);
+    float thick = min(max(under - here.x, 0.0), 24.0);
     vec3 absorb = exp(-thick * vec3(0.3, 0.075, 0.05));
     vec3 deep = mix(alb, vec3(0.02, 0.09, 0.12), 0.75) * (amb + direct * 0.4 + torch) * 0.6;
     vec3 refr = texture(uSceneCopy, duv).rgb * absorb + deep * (1.0 - absorb);
     c = mix(refr, refl, F);
     a = 1.0;
-  } else if (vWater > 0.5) {
-    a = 0.75;
+  } else if (vWater > 0.5) {                                          // the sides of water, and water seen from below
+    c = mix(c, uFog, 0.15);
+    a = 0.7;
   }
   vec3 fog = uFog + uGlow * pow(max(dot(dir, uSun), 0.0), 8.0);
   o = vec4(mix(c, fog, smoothstep(uFogRange.x, uFogRange.y, dist)), a);
@@ -790,16 +791,21 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.disable(gl.BLEND);
         gl.enable(gl.CULL_FACE);
-        const s = Math.sin(hand.swing * Math.PI), id = hand.id;
+        // A swing reaches in toward the crosshair and chops forward: s rises and falls over the swing,
+        // r (eased) leads it so the motion starts quickly, like a real strike.
+        const s = Math.sin(hand.swing * Math.PI), r = Math.sin(Math.sqrt(1 - hand.swing) * Math.PI) * (hand.swing > 0 ? 1 : 0), id = hand.id;
         const flat = !!id && CC.isFlat(id);
         const eat = hand.eat ? Math.min(1, hand.eat * 4) : 0, chew = hand.eat ? Math.abs(Math.sin(hand.eat * 30)) * 0.04 : 0;
         let m = M.perspective(1.05, w / h, 0.05, 10);
-        m = M.mul(m, M.translate(0.62 - eat * 0.5, -0.58 + hand.bob - s * 0.12 + eat * 0.25 - chew, -1.25 - s * 0.25 + eat * 0.2));
+        m = M.mul(m, M.translate(0.62 - eat * 0.5 - r * 0.32, -0.58 + hand.bob + Math.sin(r * Math.PI) * 0.08 - s * 0.1 + eat * 0.25 - chew, -1.25 - s * 0.18 + eat * 0.2));
+        m = M.mul(m, M.rotY(r * 0.35));                    // turn in toward the middle of the screen
+        m = M.mul(m, M.rotX(-s * 1.05));                   // and chop forward and down
         let mesh;
         if (!id) {                                   // empty hand: the player's arm
-          m = M.mul(M.perspective(1.05, w / h, 0.05, 10), M.translate(0.62, -0.64 + hand.bob - s * 0.1, -0.8 - s * 0.25));
-          m = M.mul(m, M.rotY(0.3 + s * 0.35));
-          m = M.mul(m, M.rotX(-1.2 + s * 0.45));
+          // A punch: the arm drives forward toward the crosshair.
+          m = M.mul(M.perspective(1.05, w / h, 0.05, 10), M.translate(0.62 - r * 0.3, -0.64 + hand.bob + Math.sin(r * Math.PI) * 0.06, -0.8 - s * 0.35));
+          m = M.mul(m, M.rotY(0.3 + r * 0.25));
+          m = M.mul(m, M.rotX(-1.2 - s * 0.25));
           m = M.mul(m, M.translate(-0.125, 0, -0.125));
           const t = CC.TILE.skin;
           mesh = this.boxMesh('arm', 4, 12, 4, [t, t, t, t, t, t]);
@@ -807,14 +813,16 @@ void main() { o = vec4(0.0, 0.0, 0.0, 0.7); }`;
           const tool = id >= 256 && CC.ITEMS[id].tool, draw = hand.draw || 0;
           if (hand.block) m = M.mul(m, M.translate(-0.42 * hand.block, 0.22 * hand.block, 0.3 * hand.block));   // shield raised in front
           if (draw) m = M.mul(m, M.translate(-0.45 * Math.min(1, draw * 3), 0.12, 0.25 * draw + Math.sin(draw * 40) * 0.004 * draw));
-          m = M.mul(m, M.rotY(-1.2 - eat * 0.3 + (draw ? 0.9 : 0) + (hand.block || 0) * 1.1));
-          m = M.mul(m, M.rotZ(tool ? -0.15 - s * 0.9 : 0.15 - s * 0.6));
+          // Held at an angle with the tip toward the crosshair (bows and shields have their own poses).
+          const held = tool && (tool.kind === 'bow' || tool.kind === 'shield') ? -1.2 : 1.94;
+          m = M.mul(m, M.rotY(held - eat * 0.3 + (draw ? 0.9 : 0) + (hand.block || 0) * 1.1));
+          m = M.mul(m, M.rotZ(tool ? -0.15 : 0.15));
           m = M.mul(m, M.scale(tool ? 0.62 : 0.5));
           m = M.mul(m, M.translate(-0.5, -0.25, -0.5));
           mesh = this.handMesh(id);
         } else {
           m = M.mul(m, M.rotY(0.72));
-          m = M.mul(m, M.rotX(-0.12 - s * 0.7));
+          m = M.mul(m, M.rotX(-0.12));
           m = M.mul(m, M.scale(0.42));
           m = M.mul(m, M.translate(-0.5, -0.5, -0.5));
           mesh = this.handMesh(id);

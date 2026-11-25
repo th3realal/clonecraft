@@ -84,7 +84,7 @@
   };
   CC.iconBoxes = function (id) {
     if (CC.STAIRS[id]) return ICONS.stairs;
-    if (CC.SLAB[id]) return [CC.BOX[id]];
+    if (CC.SLAB[id] || id === B.ENCHANT_TABLE) return [CC.BOX[id]];
     if (isGate(id)) return GATE_SHUT;
     const g = CC.CONNECT[id];
     return g === 3 ? ICONS.wall : g === 4 ? ICONS.pane : g ? ICONS.fence : null;

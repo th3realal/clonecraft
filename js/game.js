@@ -21,8 +21,9 @@
   const keys = {};
   let mouseL = false, mouseR = false, attackQueued = false, clickCooldown = 0;
   let target = null, targetMob = null, breakProgress = 0, breakKey = '', digTimer = 0;
+  let frozen = false;                             // the paused world has been drawn and doesn't need redrawing
   let maps = [], riding = null, heldTimer = 0, withered = 0, witherT = 0, ambientT = 0;          // explored maps; the boat you're sitting in
-  let waterQ = [], waterBudget = 0, waterTimer = 0;
+  let waterTimer = 0;
   let sprintTap = 0, sprintHeld = false, jumpTap = 0;
   let saveTimer = 0, regenTimer = 0, airTimer = 0, furnaceTimer = 0, fov = 70;
   let eating = 0, eatSound = 0, invuln = 0, hurtFlash = 0, deathMsg = '', hudDirty = true;
@@ -66,6 +67,7 @@
   const saveSettings = () => writeJSON(SETTINGS_KEY, settings);
 
   function applySettings() {
+    frozen = false;                               // redraw the paused view with the new settings
     CC.volume = settings.volume / 100;
     const scale = { small: 0.85, normal: 1, large: 1.25 }[settings.gui] || Math.max(0.8, Math.min(1.5, window.innerHeight / 820));
     document.documentElement.style.fontSize = (16 * scale) + 'px';
@@ -344,6 +346,8 @@
     { id: 'treasure', name: 'Treasure Hunter', text: 'Open a chest in a dungeon, temple or mineshaft', icon: B.CHEST },
     { id: 'sail', name: 'Set Sail', text: 'Ride a boat', icon: I.BOAT },
     { id: 'return', name: 'Return to Sender', text: 'Bring down a Weeper with its own fireball', icon: I.WEEPER_TEAR },
+    { id: 'blight', name: 'Blight Banished', text: 'Defeat The Blight', icon: I.BLIGHT_STAR, get: [I.BLIGHT_STAR] },
+    { id: 'enchant', name: 'Enchanter', text: 'Enchant something at an enchanting table', icon: B.ENCHANT_TABLE },
     { id: 'skull', name: 'Spooky Souvenir', text: 'Collect an Ashbone Skull', icon: I.ASHBONE_SKULL, get: [I.ASHBONE_SKULL] },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
   ];
@@ -408,10 +412,10 @@
     let n = st.count;
     const mx = CC.maxStack(st.id), dmg = st.dmg || 0;
     for (const s of inv.slots) {
-      if (n > 0 && s && s.id === st.id && (s.dmg || 0) === dmg && s.count < mx) { const k = Math.min(n, mx - s.count); s.count += k; n -= k; }
+      if (n > 0 && s && !st.ench && !s.ench && s.id === st.id && (s.dmg || 0) === dmg && s.count < mx) { const k = Math.min(n, mx - s.count); s.count += k; n -= k; }
     }
     for (let i = 0; i < 36 && n > 0; i++) {
-      if (!inv.slots[i]) { const k = Math.min(n, mx); inv.slots[i] = { id: st.id, count: k, dmg }; n -= k; }
+      if (!inv.slots[i]) { const k = Math.min(n, mx); inv.slots[i] = st.ench ? { id: st.id, count: k, dmg, ench: st.ench } : { id: st.id, count: k, dmg }; n -= k; }
     }
     hudDirty = true;
     return n;
@@ -420,7 +424,7 @@
   function throwStack(st) {
     if (!st || !player) return;
     const f = player.forward();
-    ents.addDrop({ id: st.id, count: st.count, dmg: st.dmg || 0 }, player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 1.5);
+    ents.addDrop(Object.assign({ id: st.id, count: st.count, dmg: st.dmg || 0 }, st.ench ? { ench: st.ench } : {}), player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 1.5);
   }
   function held() { return inv.slots[inv.sel]; }
 
@@ -432,6 +436,15 @@
       if (ui.kind === 'furnace' && ui.tile.xp >= 1) { const n = Math.floor(ui.tile.xp); ui.tile.xp -= n; addXp(n); }   // smelting pays out experience
     },
     traded: (m, o) => traded(m, o),
+    level: () => player ? player.level : 0,
+    enchSeed: () => player ? player.enchSeed || 0 : 0,
+    enchant: (s, o) => {                                         // pay in levels, then the item takes the offer
+      if (mode !== 'creative') { player.level = Math.max(0, player.level - o.pay); player.xp = Math.min(player.xp, CC.xpForLevel(player.level) - 1); }
+      s.ench = Object.assign({}, o.ench);
+      player.enchSeed = (player.enchSeed || 0) + 1;
+      CC.sound('pop'); CC.sound('fizz', 0.4); award('enchant');
+      hudDirty = true;
+    },
   });
 
   // Armour: total points and toughness of what's worn, and wearing it down when hit.
@@ -446,6 +459,7 @@
     inv.armor.forEach((s, i) => {
       const a = s && CC.armorOf(s.id);
       if (!a) return;
+      if (CC.enchLevel(s, 'unbreaking') && Math.random() > 0.6 + 0.4 / (CC.enchLevel(s, 'unbreaking') + 1)) return;
       s.dmg = (s.dmg || 0) + n;
       if (s.dmg >= a.dur) { inv.armor[i] = null; CC.sound('tool'); toast(CC.itemName(s.id) + ' broke!'); }
     });
@@ -464,6 +478,8 @@
   function wearTool(n) {
     const s = held(), t = s && CC.toolOf(s.id);
     if (!t || mode !== 'survival') return;
+    const u = CC.enchLevel(s, 'unbreaking');
+    if (u) { let used = 0; for (let k = 0; k < n; k++) if (Math.random() < 1 / (u + 1)) used++; n = used; if (!n) return; }
     s.dmg = (s.dmg || 0) + n;
     if (s.dmg >= t.dur) { inv.slots[inv.sel] = null; CC.sound('tool'); toast(CC.itemName(s.id) + ' broke!'); }
     hudDirty = true;
@@ -549,6 +565,15 @@
         amount *= 1 - Math.min(20, Math.max(points / 5, points - 4 * amount / (tough + 8))) / 25;
       }
     }
+    // Protective enchantments on armour (each point takes off 4%, up to 80%).
+    let epf = 0;
+    for (const a of inv.armor) {
+      if (!a || !a.ench) continue;
+      if (cause !== 'starve' && cause !== 'void' && cause !== 'drown' && cause !== 'wither') epf += CC.enchLevel(a, 'protection');
+      if (cause === 'fire' || cause === 'lava') epf += 2 * CC.enchLevel(a, 'fire_protection');
+      if (cause === 'fall') epf += 3 * CC.enchLevel(a, 'feather_falling');
+    }
+    if (epf) amount *= 1 - Math.min(20, epf) * 0.04;
     player.health = Math.max(0, player.health - amount);
     player.exh += 0.1;
     invuln = 0.5; hurtFlash = 0.45;
@@ -625,7 +650,7 @@
 
     if (p.headInWater) {
       const before = Math.ceil(p.air / 1.5);
-      p.air = Math.max(0, p.air - dt);
+      p.air = Math.max(0, p.air - dt / (1 + CC.enchLevel(inv.armor[0], 'respiration')));   // Respiration makes breath last longer
       if (Math.ceil(p.air / 1.5) !== before) hudDirty = true;
       if (p.air <= 0 && (airTimer += dt) >= 1) { airTimer = 0; hurtPlayer(2, 'drown'); }
     } else if (p.air < 15) { p.air = Math.min(15, p.air + dt * 10); hudDirty = true; }
@@ -662,10 +687,10 @@
     const p = player;
     let ok = writeJSON(SAVE_KEY, {
       v: 3, seedText, seed: world.seed, mode, time, spawn, worldSpawn, burning, sel: inv.sel,
-      player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health, food: p.food, sat: p.sat, exh: p.exh, air: p.air, level: p.level, xp: p.xp },
-      armor: inv.armor.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
+      player: { enchSeed: p.enchSeed || 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health, food: p.food, sat: p.sat, exh: p.exh, air: p.air, level: p.level, xp: p.xp },
+      armor: inv.armor.map(s => s ? [s.id, s.count, s.dmg || 0].concat(s.ench ? [s.ench] : []) : 0),
       dead: state === 'dead' ? deathMsg : null,
-      inv: inv.slots.map(s => s ? [s.id, s.count, s.dmg || 0] : 0),
+      inv: inv.slots.map(s => s ? [s.id, s.count, s.dmg || 0].concat(s.ench ? [s.ench] : []) : 0),
       dim, portals,
       tiles: [...dims.overworld.tiles], entities: dims.overworld.ents.save(),
       netherTiles: [...dims.nether.tiles], netherEntities: dims.nether.ents.save(),
@@ -733,9 +758,10 @@
       Object.assign(player, saved.player);
       spawn = saved.spawn;
       worldSpawn = saved.worldSpawn || saved.spawn;
-      (saved.armor || []).forEach((s, i) => { inv.armor[i] = s ? { id: s[0], count: s[1], dmg: s[2] || 0 } : null; });
+      const stackOf = s => s ? Object.assign({ id: s[0], count: s[1], dmg: s[2] || 0 }, s[3] ? { ench: s[3] } : {}) : null;
+      (saved.armor || []).forEach((s, i) => { inv.armor[i] = stackOf(s); });
       time = saved.time;
-      saved.inv.forEach((s, i) => { inv.slots[i] = s ? { id: s[0], count: s[1], dmg: s[2] || 0 } : null; });
+      saved.inv.forEach((s, i) => { inv.slots[i] = stackOf(s); });
       inv.sel = saved.sel || 0;
     } else {
       // Look outward in a spiral for dry land to start on.
@@ -766,11 +792,12 @@
       spawn = { x: player.x, y: player.y, z: player.z };
       worldSpawn = spawn;
     }
+    dims.nether.world.gen.setAnchor(Math.floor(worldSpawn.x / 8), Math.floor(worldSpawn.z / 8));   // the first fortress is near here
     player.fallPeak = player.y;
     lastX = player.x; lastZ = player.z;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) CC.mesher.build(world, world.chunk(pcx + dx, pcz + dz), renderer);
 
-    waterQ = []; breakProgress = 0; target = null; targetMob = null; seconds = 0; eating = 0; invuln = 0; hurtFlash = 0;
+    fluidQ = new Map(); breakProgress = 0; target = null; targetMob = null; seconds = 0; eating = 0; invuln = 0; hurtFlash = 0;
     hudDirty = true;
     if (demo) { player.flying = true; player.y += 14; player.pitch = -0.3; player.yaw = 0.6; }
     if (saved && saved.dead) { deathMsg = saved.dead; $('death-msg').textContent = deathMsg; setState('dead'); }
@@ -794,8 +821,6 @@
     (Math.random() - 0.5) * 2, 2.5, (Math.random() - 0.5) * 2, 0.5);
 
   const SIX = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
-  const isLiquid = id => id === B.WATER || id === B.LAVA;
-  const lavaReach = () => dim === 'nether' ? 40 : 12;     // lava runs further in the Nether...
 
   // Called after a block is removed: anything hanging on it pops off, sand falls, liquids pour in.
   function afterRemove(x, y, z) {
@@ -805,15 +830,7 @@
     }
     if (CC.FALLS[world.get(x, y + 1, z)]) settle(x, y + 1, z);         // sand and gravel fall
     for (const [dx, dy, dz] of SIX) if (CC.PORTAL[world.get(x + dx, y + dy, z + dz)]) collapsePortal(x + dx, y + dy, z + dz);   // a broken frame shuts the portal
-    for (const [dx, dy, dz] of NEIGHBOURS) {
-      const n = world.get(x + dx, y + dy, z + dz);
-      if (isLiquid(n) && world.get(x, y, z) === B.AIR) {
-        world.set(x, y, z, n);
-        waterQ.push([x, y, z]);
-        waterBudget = n === B.LAVA ? lavaReach() : 48;
-        liquidContact(x, y, z);
-      }
-    }
+    flowAround(x, y, z);                                         // liquids next to the gap run in
   }
   // A torch, plant, ladder or door lost what it was attached to.
   function popBlock(x, y, z, id) {
@@ -835,41 +852,140 @@
     world.set(x, ny, z, id);
     afterRemove(x, y, z);
   }
-  // Where water meets lava, the lava hardens into obsidian.
-  function liquidContact(x, y, z) {
+  // ------------------------------------------------------------- liquids ---
+  // Water and lava come as source blocks and flowing blocks. Flowing liquid gets weaker the
+  // further it runs (levels 1-7) and falls at full strength. Each update a flowing block
+  // checks what feeds it: with nothing upstream it dries up. Liquid heads for the nearest
+  // drop, and two water sources side by side fill the gap between them with a new source.
+  // Water runs 7 blocks; lava runs 3 (7 in the Nether, where it's also faster).
+  const isLiquid = id => CC.FLUID[id] > 0;
+  const H4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const fluidId = (kind, level) => level === 0 ? (kind === 1 ? B.WATER : B.LAVA) : (kind === 1 ? B.WATER_FLOW : B.LAVA_FLOW) + level - 1;
+  const fluidStep = kind => kind === 2 && dim !== 'nether' ? 2 : 1;
+  let fluidQ = new Map();
+  // Look at this block and its neighbours again on the next liquid update.
+  function flowAround(x, y, z) {
+    for (const [dx, dy, dz] of [[0, 0, 0], ...SIX]) {
+      if (isLiquid(world.get(x + dx, y + dy, z + dz))) fluidQ.set((x + dx) + ',' + (y + dy) + ',' + (z + dz), [x + dx, y + dy, z + dz]);
+    }
+  }
+  // Can liquid run into this block? (air, plants, torches, fire - which get washed or burnt away)
+  const enterable = id => id === B.AIR || (CC.REPLACEABLE[id] && !CC.FLUID[id]) || CC.SHAPE[id] === 1 || CC.SHAPE[id] === 3;
+  function pour(x, y, z, kind, level) {
     const id = world.get(x, y, z);
-    if (!isLiquid(id)) return;
-    const harden = (hx, hy, hz) => { world.set(hx, hy, hz, B.OBSIDIAN); CC.sound('fizz', 0.6); ents.particles('smoke', hx + 0.5, hy + 1, hz + 0.5, 6, 0.8); };
-    for (const [dx, dy, dz] of SIX) {
-      const n = world.get(x + dx, y + dy, z + dz);
-      if (id === B.WATER && n === B.LAVA) harden(x + dx, y + dy, z + dz);
-      else if (id === B.LAVA && n === B.WATER) { harden(x, y, z); return; }
-    }
+    if (!world.chunk(x >> 4, z >> 4)) return;
+    if (id !== B.AIR && kind === 1 && mode === 'survival') for (const [d, n] of CC.blockDrops(id, 0, Math.random)) dropAt({ id: d, count: n, dmg: 0 }, x, y, z);
+    world.set(x, y, z, fluidId(kind, level));
+    if (id !== B.AIR) afterRemove(x, y, z);
+    flowAround(x, y, z);
+    liquidContact(x, y, z);
   }
-  // Simple liquids: they fall straight down, and spread sideways when they land. Lava creeps slowly.
-  function tickWater() {
-    const q = waterQ;
-    waterQ = [];
-    liquidTick++;
-    const flow = (x, y, z, liquid) => {
-      const id = world.get(x, y, z);
-      if (waterBudget > 0 && (id === B.AIR || CC.SUPPORT[id]) && !CC.DOOR[id] && world.chunk(x >> 4, z >> 4)) {
-        if (id !== B.AIR && mode === 'survival' && liquid === B.WATER) for (const [d, n] of CC.blockDrops(id, 0, Math.random)) dropAt({ id: d, count: n, dmg: 0 }, x, y, z);
-        world.set(x, y, z, liquid);
-        waterBudget--;
-        waterQ.push([x, y, z]);
-        liquidContact(x, y, z);
+  // Which ways should liquid spread from here? Toward the nearest place it can fall within a few
+  // blocks; if there's none, every way.
+  function flowDirs(x, y, z, kind) {
+    const far = kind === 1 || dim === 'nether' ? 4 : 2;
+    let best = far + 1, out = [];
+    for (let d = 0; d < 4; d++) {
+      const [dx, dz] = H4[d];
+      // walk outward in a straight line and a little to the sides, looking for a drop
+      let found = far + 1;
+      const seen = new Set(), q = [[x + dx, z + dz, 1]];
+      while (q.length) {
+        const [cx, cz, n] = q.shift();
+        if (n > far || seen.has(cx + ',' + cz)) continue;
+        seen.add(cx + ',' + cz);
+        const here = world.get(cx, y, cz);
+        if (!(enterable(here) || (CC.FLUID[here] === kind && CC.FLUID_LEVEL[here] !== 0))) continue;
+        if (enterable(world.get(cx, y - 1, cz)) || (CC.FLUID[world.get(cx, y - 1, cz)] === kind && CC.FLUID_LEVEL[world.get(cx, y - 1, cz)] !== 0)) { found = n; break; }
+        for (const [ex, ez] of H4) if (!(cx + ex === x && cz + ez === z)) q.push([cx + ex, cz + ez, n + 1]);
       }
-    };
-    for (const [x, y, z] of q) {
-      const liquid = world.get(x, y, z);
-      if (!isLiquid(liquid)) continue;
-      if (liquid === B.LAVA && liquidTick % (dim === 'nether' ? 2 : 4)) { waterQ.push([x, y, z]); continue; }   // ...and faster
-      const below = world.get(x, y - 1, z);
-      if (y > 1 && (below === B.AIR || CC.SHAPE[below] === 1)) flow(x, y - 1, z, liquid);
-      else if (below !== liquid) { flow(x + 1, y, z, liquid); flow(x - 1, y, z, liquid); flow(x, y, z + 1, liquid); flow(x, y, z - 1, liquid); }
+      if (found < best) { best = found; out = [d]; } else if (found === best && found <= far) out.push(d);
+    }
+    return best <= far ? out : [0, 1, 2, 3];
+  }
+  function updateFluid(x, y, z) {
+    let id = world.get(x, y, z);
+    const kind = CC.FLUID[id];
+    if (!kind) return;
+    const step = fluidStep(kind);
+    // 1. A flowing block takes its strength from what feeds it.
+    if (CC.FLUID_LEVEL[id] !== 0) {
+      let want = -1;
+      if (CC.FLUID[world.get(x, y + 1, z)] === kind) want = 8;                         // liquid falling from above
+      else {
+        let min = 99, sources = 0;
+        for (const [dx, dz] of H4) {
+          const n = world.get(x + dx, y, z + dz);
+          if (CC.FLUID[n] !== kind) continue;
+          const l = CC.FLUID_LEVEL[n];
+          if (l === 0) sources++;
+          min = Math.min(min, l === 8 ? 0 : l);
+        }
+        const under = world.get(x, y - 1, z);
+        if (kind === 1 && sources >= 2 && (CC.SOLID[under] || under === B.WATER)) want = 0;   // water makes more water
+        else if (min < 99 && min + step <= 7) want = min + step;
+      }
+      if (want < 0) { world.set(x, y, z, B.AIR); flowAround(x, y, z); return; }      // nothing feeds it: it dries up
+      if (want !== CC.FLUID_LEVEL[id]) { id = fluidId(kind, want); world.set(x, y, z, id); flowAround(x, y, z); }
+    }
+    // 2. Fall if it can.
+    const below = world.get(x, y - 1, z);
+    if (y > 1 && enterable(below)) { pour(x, y - 1, z, kind, 8); return; }
+    if (CC.FLUID[below] && CC.FLUID[below] !== kind) { liquidContact(x, y, z); return; }
+    if (CC.FLUID[below] === kind && CC.FLUID_LEVEL[below] !== 0) return;                // already running down
+    // 3. Spread sideways, one step weaker.
+    const level = CC.FLUID_LEVEL[id], next = (level === 8 ? 0 : level) + step;
+    if (next > 7) return;
+    for (const d of flowDirs(x, y, z, kind)) {
+      const nx = x + H4[d][0], nz = z + H4[d][1], n = world.get(nx, y, nz);
+      if (enterable(n)) pour(nx, y, nz, kind, next);
+      else if (CC.FLUID[n] && CC.FLUID[n] !== kind) liquidContact(x, y, z);
     }
   }
+  // Where water meets lava the lava hardens: still lava into obsidian, running lava into cobblestone.
+  function liquidContact(x, y, z) {
+    const id = world.get(x, y, z), kind = CC.FLUID[id];
+    if (!kind) return;
+    for (const [dx, dy, dz] of SIX) {
+      const n = world.get(x + dx, y + dy, z + dz), nk = CC.FLUID[n];
+      if (!nk || nk === kind) continue;
+      const [lx, ly, lz, lid] = kind === 2 ? [x, y, z, id] : [x + dx, y + dy, z + dz, n];
+      world.set(lx, ly, lz, CC.FLUID_LEVEL[lid] === 0 ? B.OBSIDIAN : B.COBBLE);
+      CC.sound('fizz', 0.6); ents.particles('smoke', lx + 0.5, ly + 1, lz + 0.5, 6, 0.8);
+      flowAround(lx, ly, lz);
+      if (kind === 2) return;
+    }
+  }
+  // Water moves every update, lava every few (more often in the Nether).
+  function tickWater() {
+    liquidTick++;
+    const lavaTurn = liquidTick % (dim === 'nether' ? 2 : 6) === 0;
+    const now = fluidQ;
+    fluidQ = new Map();
+    let n = 0;
+    for (const [key, p] of now) {
+      const kind = CC.FLUID[world.get(p[0], p[1], p[2])];
+      if (!kind) continue;
+      if ((kind === 2 && !lavaTurn) || n >= 600) { fluidQ.set(key, p); continue; }       // wait for its turn / next time
+      n++;
+      updateFluid(p[0], p[1], p[2]);
+    }
+  }
+  // Which way does the liquid around here push you? (from strong toward weak, and down)
+  function currentAt(w, x, y, z) {
+    const id = w.get(Math.floor(x), Math.floor(y), Math.floor(z)), kind = CC.FLUID[id];
+    if (!kind) return null;
+    const lvl = l => l === 8 ? 0 : l, here = lvl(CC.FLUID_LEVEL[id]);
+    let px = 0, pz = 0;
+    for (const [dx, dz] of H4) {
+      const n = w.get(Math.floor(x) + dx, Math.floor(y), Math.floor(z) + dz);
+      if (CC.FLUID[n] === kind) { const d = lvl(CC.FLUID_LEVEL[n]) - here; px += dx * d; pz += dz * d; }
+      else if (enterable(n) && here > 0) { px += dx * 2; pz += dz * 2; }
+    }
+    const l = Math.hypot(px, pz);
+    return l ? [px / l, pz / l, kind] : null;
+  }
+  CC.flowVector = currentAt;
 
   // Leaves wither once no log is within 5 blocks of them (through other leaves).
   function scheduleDecay(x, y, z) {
@@ -914,6 +1030,11 @@
     }, x, y - 1, z, kind, Math.random());
   }
 
+  // Silk Touch takes the block itself; Fortune multiplies what ores and glowstone give.
+  const silkable = id => !CC.CROP[id] && !CC.DOOR[id] && CC.BASE[id] !== B.BED && id !== B.SPAWNER && CC.HARD[id] !== Infinity && !CC.SLAB[id];
+  const FORTUNE = new Set([B.COAL_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.QUARTZ_ORE, B.GLOWSTONE]);
+  const fortune = (id, drops, lvl) => !lvl || !FORTUNE.has(id) ? drops : drops.map(([d, n]) => [d, n * (1 + Math.max(0, Math.floor(Math.random() * (lvl + 2)) - 1))]);
+
   function breakBlock(t) {
     if (t.y === 0 || (mode === 'survival' && CC.HARD[t.id] === Infinity)) return;
     const s = held();
@@ -935,10 +1056,11 @@
     }
     if (CC.LOGS[t.id]) scheduleDecay(t.x, t.y, t.z);
     if (mode === 'survival') {
-      const drops = pair ? [[pair, 1]] : CC.blockDrops(t.id, s ? s.id : 0, Math.random);
+      const silk = !pair && CC.enchLevel(s, 'silk_touch') && silkable(t.id) && CC.canHarvest(t.id, s.id);
+      const drops = pair ? [[pair, 1]] : silk ? [[CC.BASE[t.id] || t.id, 1]] : fortune(t.id, CC.blockDrops(t.id, s ? s.id : 0, Math.random), CC.enchLevel(s, 'fortune'));
       for (const [id, n] of drops) dropAt({ id, count: n, dmg: 0 }, t.x, t.y, t.z);
       const oreXp = CC.ORE_XP[t.id];
-      if (oreXp && CC.canHarvest(t.id, s ? s.id : 0)) ents.addXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, oreXp[0] + Math.floor(Math.random() * (oreXp[1] - oreXp[0] + 1)));
+      if (oreXp && !silk && CC.canHarvest(t.id, s ? s.id : 0)) ents.addXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, oreXp[0] + Math.floor(Math.random() * (oreXp[1] - oreXp[0] + 1)));
       if (CC.HARD[t.id] > 0) wearTool(s && CC.toolOf(s.id) && CC.toolOf(s.id).kind === 'sword' ? 2 : 1);
       player.exh += 0.005;
     }
@@ -951,7 +1073,7 @@
     if (id === B.SUGAR_CANE) {
       if (below === B.SUGAR_CANE) return true;
       if (below !== B.GRASS && below !== B.DIRT && below !== B.SAND && below !== B.RED_SAND) return false;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (world.get(x + dx, y - 1, z + dz) === B.WATER) return true;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (CC.FLUID[world.get(x + dx, y - 1, z + dz)] === 1) return true;
       return false;
     }
     if (id === B.DEAD_BUSH) return below === B.SAND || below === B.RED_SAND || below === B.DIRT || (below >= B.TERRACOTTA && below <= B.TERRACOTTA_LIGHT_GRAY);
@@ -1035,8 +1157,9 @@
       hudDirty = true;
     }
     if (CC.FALLS[id]) settle(x, y, z);
-    if (id === B.WATER && dim === 'nether') { world.set(x, y, z, B.AIR); CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2); return; }
-    if (isLiquid(id)) { waterQ.push([x, y, z]); waterBudget = id === B.LAVA ? lavaReach() : 48; liquidContact(x, y, z); }
+    if (CC.FLUID[id] === 1 && dim === 'nether') { world.set(x, y, z, B.AIR); CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2); return; }
+    flowAround(x, y, z);                                         // liquids around it (or the one just placed) move on
+    if (isLiquid(id)) liquidContact(x, y, z);
   }
 
   // A chest in a dungeon, temple or mineshaft gets its loot the first time it's opened or broken.
@@ -1052,6 +1175,14 @@
   function interact(t) {
     const kind = CC.INTERACT[t.id];
     if (kind === 'table') { openInventory('table'); return; }
+    if (kind === 'enchant') {                                    // count the bookshelves around the table (one block away, up to 15)
+      let shelves = 0;
+      for (let dy = 0; dy <= 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if ((Math.abs(dx) === 2 || Math.abs(dz) === 2) && world.get(t.x + dx, t.y + dy, t.z + dz) === B.BOOKSHELF) shelves++;
+      }
+      openInventory('enchant', { type: 'enchant', shelves: Math.min(15, shelves) });
+      return;
+    }
     if (kind === 'gate') { world.set(t.x, t.y, t.z, t.id ^ 1); CC.sound('place'); return; }   // swing it open or shut
     if (kind === 'door') {                                       // swing both halves open or shut
       const other = t.y + (CC.doorInfo(t.id).top ? -1 : 1), flip = id => B.DOOR + ((id - B.DOOR) ^ 2);
@@ -1150,6 +1281,7 @@
     onKill: (mob, from) => {
       ents.particles('smoke', mob.x, mob.y + mob.h / 2, mob.z, 8, 0.8);
       if (from && from.player && !mob.baby && !mob.def.settler && !mob.def.golem) ents.addXp(mob.x, mob.y + 0.5, mob.z, mob.def.hostile ? 5 : 1 + Math.floor(Math.random() * 3));
+      if (mob.def.boss) { toast(mob.def.name + ' has been defeated!'); ents.addXp(mob.x, mob.y + 1, mob.z, 50); }
       if (from && from.player && mob.def.hostile) {
         stats.kills++; award('kill');
         if (from.arrow) award('sniper');
@@ -1176,6 +1308,22 @@
     witherPlayer: s => { if (mode === 'survival' && state !== 'dead') { if (withered <= 0) witherT = 0; withered = Math.max(withered, s); hudDirty = true; } },
     addMob: (type, x, y, z) => ents.addMob(type, x, y, z),
     returned: () => award('return'),
+    bossShot: (mob, t, side) => {                                // a withering skull from one of the three heads
+      const s = Math.sin(mob.yaw), c = Math.cos(mob.yaw);
+      const sx = mob.x + c * side * 1.4 - s * 0.6, sy = mob.y + (side ? 3.1 : 3.4), sz = mob.z - s * side * 1.4 - c * 0.6;
+      const aim = side ? 0.15 : 0.04;
+      const dx = t.x - sx + (Math.random() - 0.5) * aim * 20, dy = t.y + 1 - sy, dz = t.z - sz + (Math.random() - 0.5) * aim * 20, l = Math.hypot(dx, dy, dz) || 1, v = 13;
+      const a = ents.addArrow(sx, sy, sz, dx / l * v, dy / l * v, dz / l * v, mob, false, true);
+      a.blast = 1; a.skull = true;
+      CC.sound('bow', Math.max(0.2, 1 - l / 40));
+    },
+    bossBreak: m => {                                             // clear the blocks it's stuck in (not the toughest ones)
+      for (let dy = 0; dy <= Math.ceil(m.h); dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const x = Math.floor(m.x) + dx, y = Math.floor(m.y) + dy, z = Math.floor(m.z) + dz, id = world.get(x, y, z);
+        if (id && !isLiquid(id) && CC.HARD[id] !== Infinity && id !== B.OBSIDIAN && !CC.PORTAL[id]) { world.set(x, y, z, B.AIR); afterRemove(x, y, z); }
+      }
+      CC.sound('boom', 0.4);
+    },
     weeperShot: (mob, t) => {                                     // a big, slow fireball that explodes where it lands
       const sx = mob.x - Math.sin(mob.yaw) * 2.2, sy = mob.y + 2.5, sz = mob.z - Math.cos(mob.yaw) * 2.2;
       const dx = t.x - sx, dy = t.y + 1 - sy, dz = t.z - sz, l = Math.hypot(dx, dy, dz) || 1, v = 11;
@@ -1211,8 +1359,11 @@
     if (crit) { dmg *= 1.5; ents.particles('spark', mob.x, mob.y + mob.h * 0.7, mob.z, 6, 1.4); }
     swing = 1;
     if (mob.tamed) return;                                       // you can't hurt your own wolf
-    const from = { x: player.x, z: player.z, player: true };
-    if (!mob.damage(dmg, from, ectx, strong && player.sprinting ? 1.8 : 1)) return;
+    const sharp = CC.enchLevel(s, 'sharpness'), knock = CC.enchLevel(s, 'knockback'), burn = CC.enchLevel(s, 'fire_aspect');
+    if (sharp) dmg += (0.5 * sharp + 0.5) * (0.2 + c * c * 0.8);
+    const from = { x: player.x, z: player.z, player: true, looting: CC.enchLevel(s, 'looting') };
+    if (!mob.damage(dmg, from, ectx, (strong && player.sprinting ? 1.8 : 1) + knock * 1.2)) return;
+    if (burn && !mob.def.fireproof) mob.fireT = Math.max(mob.fireT || 0, 4 * burn);
     CC.sound('hit');
     player.exh += 0.1;
     if (strong && !crit && player.onGround && !player.sprinting && t && t.kind === 'sword') {
@@ -1279,11 +1430,11 @@
     }
     const f = player.forward(), ex = player.x, ey = player.y + player.eye, ez = player.z;
     if (s.id === I.BUCKET) {
-      const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5, true);
-      if (!t || !isLiquid(t.id)) return false;
+      const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5, 'source');
+      if (!t || !isLiquid(t.id) || CC.FLUID_LEVEL[t.id] !== 0) return false;   // only a source block fills a bucket
       world.set(t.x, t.y, t.z, B.AIR);
-      if (t.id === B.WATER) afterRemove(t.x, t.y, t.z);          // water next to more water refills itself
-      const full = { id: t.id === B.WATER ? I.WATER_BUCKET : I.LAVA_BUCKET, count: 1, dmg: 0 };
+      afterRemove(t.x, t.y, t.z);                                  // the liquid around it flows back in
+      const full = { id: CC.FLUID[t.id] === 1 ? I.WATER_BUCKET : I.LAVA_BUCKET, count: 1, dmg: 0 };
       if (mode === 'survival') {
         if (--s.count <= 0) inv.slots[inv.sel] = full;
         else if (give(full)) throwStack(full);
@@ -1295,11 +1446,11 @@
       const t = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], 5, true);
       if (!t) return false;
       if (s.id === B.LILY_PAD) {
-        if (t.id !== B.WATER || world.get(t.x, t.y + 1, t.z) !== B.AIR) return false;
+        if (CC.FLUID[t.id] !== 1 || world.get(t.x, t.y + 1, t.z) !== B.AIR) return false;
         world.set(t.x, t.y + 1, t.z, B.LILY_PAD);
       } else {
-        if (t.id !== B.WATER && t.ny !== 1) return false;
-        const m = ents.addMob('boat', t.hx, t.id === B.WATER ? t.y + 0.55 : t.y + 1.01, t.hz);
+        if (CC.FLUID[t.id] !== 1 && t.ny !== 1) return false;
+        const m = ents.addMob('boat', t.hx, CC.FLUID[t.id] === 1 ? t.y + 0.55 : t.y + 1.01, t.hz);
         m.yaw = player.yaw;
       }
       if (mode === 'survival' && --s.count <= 0) inv.slots[inv.sel] = null;
@@ -1309,7 +1460,7 @@
     if (s.id === I.FISHING_ROD) {
       const b = ents.bobbers.find(q => q.owner === player);
       if (b) reel(b);
-      else { ents.addBobber(player, ex + f[0] * 0.6, ey + f[1] * 0.6, ez + f[2] * 0.6, f[0] * 9, f[1] * 9 + 2.5, f[2] * 9); CC.sound('bow', 0.5); }
+      else { const b = ents.addBobber(player, ex + f[0] * 0.6, ey + f[1] * 0.6, ez + f[2] * 0.6, f[0] * 9, f[1] * 9 + 2.5, f[2] * 9); b.lure = CC.enchLevel(s, 'lure'); b.wait = Math.max(1, b.wait - 5 * b.lure); CC.sound('bow', 0.5); }
       swing = 1;
       return true;
     }
@@ -1329,14 +1480,14 @@
       if (!CC.REPLACEABLE[t.id]) { x += t.nx; y += t.ny; z += t.nz; }
       const cur = world.get(x, y, z);
       if (y < 1 || y >= CC.HEIGHT || !(CC.REPLACEABLE[cur] || CC.SUPPORT[cur])) return false;
-      if (dim === 'nether' && item.pours === B.WATER) {          // water boils away instantly in the Nether
+      if (dim === 'nether' && CC.FLUID[item.pours] === 1) {          // water boils away instantly in the Nether
         CC.sound('fizz'); ents.particles('smoke', x + 0.5, y + 0.5, z + 0.5, 12, 1.2);
         if (mode === 'survival') inv.slots[inv.sel] = { id: I.BUCKET, count: 1, dmg: 0 };
         swing = 1; hudDirty = true;
         return true;
       }
       world.set(x, y, z, item.pours);
-      waterQ.push([x, y, z]); waterBudget = item.pours === B.LAVA ? lavaReach() : 48;
+      flowAround(x, y, z);
       liquidContact(x, y, z);
       if (mode === 'survival') inv.slots[inv.sel] = { id: I.BUCKET, count: 1, dmg: 0 };
       CC.sound('place'); swing = 1; hudDirty = true;
@@ -1345,13 +1496,31 @@
     return false;
   }
 
+  // Three Ashbone Skulls on top of a T of soul sand (three across, one below the middle) raise The Blight.
+  function summonBlight(x, y, z) {
+    const skull = id => CC.BASE[id] === B.SKULL;
+    for (const [ax, az] of [[1, 0], [0, 1]]) for (let off = -1; off <= 1; off++) {
+      const mx = x - ax * off, mz = z - az * off;
+      let ok = world.get(mx, y - 2, mz) === B.SOUL_SAND;
+      for (let k = -1; k <= 1 && ok; k++) ok = skull(world.get(mx + ax * k, y, mz + az * k)) && world.get(mx + ax * k, y - 1, mz + az * k) === B.SOUL_SAND;
+      if (!ok) continue;
+      for (let k = -1; k <= 1; k++) { world.set(mx + ax * k, y, mz + az * k, B.AIR); world.set(mx + ax * k, y - 1, mz + az * k, B.AIR); }
+      world.set(mx, y - 2, mz, B.AIR);
+      const boss = ents.addMob('blight', mx + 0.5, y - 2, mz + 0.5);
+      boss.spawnT = 10; boss.hp = 1; boss.yaw = player.yaw + Math.PI;
+      CC.sound('boom', 0.5); toast('The Blight is waking...');
+      return boss;
+    }
+    return null;
+  }
+
   // Reel in a fishing line. If a fish was biting, it comes flying in, with a little experience.
   function reel(b) {
     b.gone = true;
     CC.sound('pop');
     if (b.bite > 0 && b.inWater) {
-      const roll = Math.random();
-      const id = roll < 0.85 ? I.RAW_FISH : roll < 0.95 ? [I.STICK, I.STRING, I.LEATHER, I.BONE, B.LILY_PAD][Math.floor(Math.random() * 5)] : [I.BOOK, I.BOW, I.AMBER][Math.floor(Math.random() * 3)];
+      const roll = Math.random(), luck = CC.enchLevel(held(), 'luck');
+      const id = roll < 0.85 - luck * 0.04 ? I.RAW_FISH : roll < 0.95 - luck * 0.02 ? [I.STICK, I.STRING, I.LEATHER, I.BONE, B.LILY_PAD][Math.floor(Math.random() * 5)] : [I.BOOK, I.BOW, I.AMBER][Math.floor(Math.random() * 3)];
       ents.addDrop({ id, count: 1, dmg: 0 }, player.x, player.y + 1, player.z, 0, 0, 0, 0);
       ents.addXp(player.x, player.y + 0.5, player.z, 1 + Math.floor(Math.random() * 6));
       if (id === I.RAW_FISH) award('fish');
@@ -1498,6 +1667,15 @@
       hudDirty = true;
       return true;
     }
+    if (s.id === I.ASHBONE_SKULL && (t.ny === 1 || (t.ny === 0 && CC.OPAQUE[t.id]))) {
+      const x = t.x + t.nx, y = t.y + t.ny, z = t.z + t.nz;
+      if (!CC.REPLACEABLE[world.get(x, y, z)] || player.overlapsBlock(x, y, z)) return true;
+      const f = player.forward();
+      world.set(x, y, z, CC.FACING[B.SKULL][Math.abs(f[0]) > Math.abs(f[2]) ? (f[0] > 0 ? 3 : 2) : (f[2] > 0 ? 0 : 1)]);
+      spend(); CC.sound('place');
+      summonBlight(x, y, z);
+      return true;
+    }
     if (item && item.egg) {
       const m = ents.addMob(item.egg, t.x + t.nx + 0.5, t.y + t.ny + (t.ny < 0 ? -CC.MOBS[item.egg].h : 0) + 0.01, t.z + t.nz + 0.5);
       if (item.egg === 'settler') {
@@ -1518,13 +1696,14 @@
     const power = (t * t + t * 2) / 3;
     if (power < 0.1) return;
     const s = held();
-    const arrowSlot = inv.slots.findIndex(x => x && x.id === I.ARROW);
+    const arrowSlot = inv.slots.findIndex(x => x && x.id === I.ARROW), infinite = CC.enchLevel(s, 'infinity');
     if (mode === 'survival') {
       if (arrowSlot < 0) return;
-      if (--inv.slots[arrowSlot].count <= 0) inv.slots[arrowSlot] = null;
+      if (!infinite && --inv.slots[arrowSlot].count <= 0) inv.slots[arrowSlot] = null;
     }
     const f = player.forward(), v = power * 60;
-    ents.addArrow(player.x + f[0] * 0.3, player.y + player.eye - 0.1, player.z + f[2] * 0.3, f[0] * v, f[1] * v, f[2] * v, player, power >= 1);
+    const a = ents.addArrow(player.x + f[0] * 0.3, player.y + player.eye - 0.1, player.z + f[2] * 0.3, f[0] * v, f[1] * v, f[2] * v, player, power >= 1);
+    a.powerL = CC.enchLevel(s, 'power'); a.punch = CC.enchLevel(s, 'punch'); a.flame = CC.enchLevel(s, 'flame'); a.noPickup = !!infinite;
     CC.sound('bow');
     if (s) wearTool(1);
     hudDirty = true;
@@ -1536,7 +1715,7 @@
     shake = Math.max(shake, 0.6 * Math.max(0, 1 - Math.hypot(player.x - x, player.y - y, player.z - z) / 24));
     ents.particles('smoke', x, y, z, 40, 4, 5);
     ents.particles('spark', x, y, z, 14, 6);
-    const resist = id => id === B.WATER ? 100 : CC.HARD[id] === Infinity ? Infinity : CC.TOOL[id] === 'pickaxe' ? 6 : CC.LEAF[id] ? 0.2 : CC.HARD[id] * 1.5;
+    const resist = id => CC.FLUID[id] === 1 ? 100 : CC.HARD[id] === Infinity ? Infinity : CC.TOOL[id] === 'pickaxe' ? 6 : CC.LEAF[id] ? 0.2 : CC.HARD[id] * 1.5;
     const gone = new Map();
     for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) {
       if (i && j && k && i !== 15 && j !== 15 && k !== 15) continue;              // rays through the surface of a 16x16x16 cube
@@ -1598,7 +1777,7 @@
       if (c.kind === 'wart') { if (!c.last && world.get(x, y - 1, z) === B.SOUL_SAND && Math.random() < dt / 90) world.set(x, y, z, c.next); continue; }
       if (c.last || world.get(x, y - 1, z) !== B.FARMLAND) continue;
       let wet = false;
-      for (let dz = -4; dz <= 4 && !wet; dz++) for (let dx = -4; dx <= 4 && !wet; dx++) wet = world.get(x + dx, y - 1, z + dz) === B.WATER;
+      for (let dz = -4; dz <= 4 && !wet; dz++) for (let dx = -4; dx <= 4 && !wet; dx++) wet = CC.FLUID[world.get(x + dx, y - 1, z + dz)] === 1;
       if (Math.random() < dt / (wet ? 50 : 120)) world.set(x, y, z, c.next);
     }
   }
@@ -1690,13 +1869,13 @@
   // Swap which dimension is live. The one you leave keeps its blocks and mobs, but its
   // chunk meshes are freed (they're rebuilt when you come back).
   function switchDim(to) {
-    riding = null;
+    riding = null; fluidQ = new Map();
     for (const c of world.chunks.values()) { renderer.free(c); c.dirty = true; }
     world.urgent.length = 0;
     dim = to;
     ({ world, ents, tiles } = dims[dim]);
     player.world = world;
-    waterQ = []; decayQ = []; target = null; targetMob = null; breakProgress = 0;
+    fluidQ = new Map(); decayQ = []; target = null; targetMob = null; breakProgress = 0;
   }
   // Generate (and light-mesh) the area around a spot so you don't arrive in the void.
   function prepareArea(x, z) {
@@ -1736,7 +1915,7 @@
   function buildPortal(tx, tz) {
     prepareArea(tx, tz);
     let y0 = -1;
-    const roomy = (x, y, z) => { for (let u = -1; u <= 2; u++) for (let v = 0; v < 4; v++) for (let w = -1; w <= 1; w++) if (CC.SOLID[world.get(x + u, y + v, z + w)] || world.get(x + u, y + v, z + w) === B.LAVA) return false; return true; };
+    const roomy = (x, y, z) => { for (let u = -1; u <= 2; u++) for (let v = 0; v < 4; v++) for (let w = -1; w <= 1; w++) if (CC.SOLID[world.get(x + u, y + v, z + w)] || CC.FLUID[world.get(x + u, y + v, z + w)] === 2) return false; return true; };
     if (dim === 'nether') {
       // Look for an open pocket above solid ground, between the lava sea and the roof.
       search: for (let r = 0; r <= 8; r += 2) for (let dz = -r; dz <= r; dz += 2) for (let dx = -r; dx <= r; dx += 2) {
@@ -1856,6 +2035,10 @@
       canSprint: mode === 'creative' || player.food > 6, slow: eating > 0 || drawing > 0 || blocking,
     });
     if (mode === 'survival' && player.flying) player.flying = false;
+    if (!riding && (player.inWater || player.inLava) && !player.flying) {      // running water (or lava) carries you along
+      const c = currentAt(world, player.x, player.y + 0.4, player.z);
+      if (c) { const k = c[2] === 1 ? 14 : 3; player.vx += c[0] * k * dt; player.vz += c[1] * k * dt; }
+    }
     if (damage) hurtPlayer(damage, 'fall');
     if (player.stepped) CC.sound('step', 0.6);
     if (player.y < -30) {
@@ -1894,9 +2077,14 @@
     if (tradingWith && state !== 'inventory') { tradingWith.trading = false; tradingWith = null; }
     for (const m of ents.mobs) if (m.angry > 0) m.angry -= dt;
     if (state === 'inventory') ui.tick();
-    if ((waterTimer += dt) > 0.15) { waterTimer = 0; if (waterQ.length) tickWater(); }
+    if ((waterTimer += dt) > 0.2) { waterTimer = 0; if (fluidQ.size) tickWater(); }
     if ((saveTimer += dt) > 15) { saveTimer = 0; save(); }
-    if ((heldTimer += dt) > 0.1) { heldTimer = 0; drawHeld(); }
+    if ((heldTimer += dt) > 0.1) {
+      heldTimer = 0; drawHeld();
+      const boss = ents.mobs.find(m => m.def.boss && !m.dead && Math.hypot(m.x - player.x, m.z - player.z) < 80);
+      $('bossbar').classList.toggle('hidden', !boss);
+      if (boss) { $('boss-name').textContent = boss.def.name; $('boss-fill').style.width = (boss.hp / boss.def.hp * 100).toFixed(1) + '%'; $('bossbar').classList.toggle('armored', !!boss.armored); }
+    }
     if (dim === 'nether') {
       if (Math.random() < dt * 6) ents.particles('ash', player.x + (Math.random() - 0.5) * 16, player.y + 2 + Math.random() * 6, player.z + (Math.random() - 0.5) * 16, 1, 0.05, 1.2);
       if ((ambientT -= dt) <= 0) {
@@ -1904,7 +2092,7 @@
         if (Math.random() < 0.08) CC.sound('moan', 0.25);
         for (let k = 0; k < 6; k++) {
           const lx = Math.floor(player.x + (Math.random() - 0.5) * 16), ly = Math.floor(player.y + (Math.random() - 0.5) * 8), lz = Math.floor(player.z + (Math.random() - 0.5) * 16);
-          if (world.get(lx, ly, lz) === B.LAVA && world.get(lx, ly + 1, lz) === B.AIR) { CC.sound('lavapop', 0.5); ents.particles('spark', lx + 0.5, ly + 1, lz + 0.5, 2, 0.6); break; }
+          if (CC.FLUID[world.get(lx, ly, lz)] === 2 && world.get(lx, ly + 1, lz) === B.AIR) { CC.sound('lavapop', 0.5); ents.particles('spark', lx + 0.5, ly + 1, lz + 0.5, 2, 0.6); break; }
         }
       }
     }
@@ -1956,7 +2144,7 @@
       } else {
         const key = target.x + ',' + target.y + ',' + target.z;
         if (key !== breakKey) { breakKey = key; breakProgress = 0; }
-        let bt = CC.breakTime(target.id, s ? s.id : 0);
+        let bt = CC.breakTime(target.id, s ? s.id : 0, CC.enchLevel(s, 'efficiency'));
         if (player.headInWater) bt *= 5;             // mining is 5x slower underwater...
         if (!player.onGround) bt *= 5;               // ...and 5x slower when you're not standing on something
         if (bt !== Infinity && clickCooldown <= 0) {
@@ -2033,7 +2221,7 @@
     if (dim === 'nether') {                                       // red haze, no sky, and a little ambient light
       Object.assign(env, {
         noSky: true, clouds: false, night: 0, spec: 0, skyTop: [0.24, 0.05, 0.04], fog: [0.2, 0.03, 0.02], glow: [0, 0, 0],
-        skyColor: [0, 0, 0], minLight: 0.2 + settings.brightness * 0.002, fogNear: Math.min(fogFar, 72) * 0.3, fogFar: Math.min(fogFar, 72),
+        skyColor: [0, 0, 0], minLight: 0.2 + settings.brightness * 0.002, fogNear: Math.min(fogFar, 96) * 0.3, fogFar: Math.min(fogFar, 96),
       });
     }
     if (underwater) {
@@ -2085,20 +2273,28 @@
       const dist = Math.min(settings.dist, 7);
       menuCam.yaw += dt * 0.045;
       seconds += dt;
-      world.update(menuCam.x, menuCam.z, dist, CC.mesher, renderer, 6);
-      if (submenu && ++menuFrame % 3) return;     // blurred behind a menu: redraw less often
+      world.update(menuCam.x, menuCam.z, dist, CC.mesher, renderer, submenu ? 3 : 6);
+      // Behind a menu the world is blurred, so draw it at half resolution - but every frame, so it turns smoothly.
+      const scale = settings.renderScale / 100 * autoScale * (submenu ? 0.5 : 1);
+      if (renderer.scale !== scale) renderer.scale = scale;
       draw({ x: menuCam.x, y: menuCam.y, z: menuCam.z, yaw: menuCam.yaw, pitch: -0.2, fov: 72 }, 0.11, dist, false, null, -1);
       return;
     }
     const t0 = performance.now();
     if (state === 'playing' || state === 'inventory') step(dt);
     if (!player) return;
+    // Paused (or dead, or reading achievements): the world stands still, so draw it once and then leave
+    // the graphics card free for the menu. Terrain loading waits too.
+    const live = state === 'playing' || state === 'inventory';
+    if (!live && frozen) { if (hudDirty) drawHUD(); return; }
+    frozen = !live;
+    const wantScale = settings.renderScale / 100 * autoScale;
+    if (renderer.scale !== wantScale) renderer.scale = wantScale;
     const t1 = performance.now();
     // Loading terrain gets less time per frame when the game is already struggling, so it never adds a stutter.
     world.update(player.x, player.z, settings.dist, CC.mesher, renderer, dt > 0.024 ? 3 : dt > 0.019 ? 5 : 7);
     const t2 = performance.now();
     if (hudDirty) drawHUD();
-    if (state !== 'playing' && state !== 'inventory' && ++menuFrame % 3) return;   // paused: redraw less often
 
     const wantFov = settings.fov + (player.sprinting && !player.flying ? 8 : 0);
     fov += (wantFov - fov) * Math.min(1, dt * 10);
@@ -2303,6 +2499,6 @@
     get riding() { return riding; }, get maps() { return maps; }, get withered() { return withered; },
     get done() { return done; }, get stats() { return stats; }, get state() { return state; }, get world() { return world; },
     get player() { return player; }, get ents() { return ents; }, get tiles() { return tiles; }, get target() { return target; },
-    get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, get spawn() { return spawn; }, get decay() { return decayQ.length; },
+    get targetMob() { return targetMob; }, inv, settings, hurtPlayer, addXp, explode, save, get spawn() { return spawn; }, get decay() { return decayQ.length; },
   };
 })();

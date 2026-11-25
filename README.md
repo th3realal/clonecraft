@@ -85,10 +85,17 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - falling hits are critical (x1.5), a recharged sword hit on the ground sweeps nearby mobs, sprinting hits knock back further
   - swords are fast, axes hit hardest but swing slowly
 - **Armour and shields:** leather, iron, golden and crystal armour reduce damage from mobs, arrows, explosions and lava; a raised shield blocks everything from the front; both wear out
-- **Experience:** mobs, ores, smelting, breeding and trading drop experience orbs that fill a level bar (it has no use yet; enchanting comes later)
+- **Experience:** mobs, ores, smelting, breeding and trading drop experience orbs that fill a level bar; spend levels on enchanting
+- **Enchanting:** craft an enchanting table (book, 2 crystals, 4 obsidian), put a tool, weapon, bow, fishing rod or piece of armour on it and pick one of three offers (each needs a level and costs 1-3 levels); up to 15 bookshelves around the table make stronger offers
+  - swords: Sharpness, Knockback, Fire Aspect, Looting (axes can get Sharpness too)
+  - pickaxes, axes, shovels, hoes and shears: Efficiency, Fortune, Silk Touch
+  - armour: Protection, Fire Protection, Feather Falling (boots), Respiration (helmets)
+  - bows: Power, Punch, Flame, Infinity; fishing rods: Lure, Luck of the Sea
+  - Unbreaking for anything that wears out; enchanted items shimmer
 - **Building and mining:**
   - doors, beds (sleep through the night and set your respawn point), ladders, torches on walls
-  - lava in deep caves, buckets for water and lava, and obsidian where water meets lava
+  - lava in deep caves, and buckets for water and lava
+- **Liquids:** source blocks and flowing liquid that weakens as it runs (water 7 blocks, lava 3, or 7 in the Nether), falls as waterfalls, heads for the nearest drop, dries up when its source is taken away, and carries you along; two water sources make a third between them; water on still lava makes obsidian, on running lava cobblestone
   - mining is 5x slower underwater or off the ground
   - saplings grow into trees (bone meal speeds them up), leaves wither when the trunk is cut, and TNT is lit with flint and steel
   - stairs and slabs in seven materials (walk up them without jumping; two slabs make a full block), fences and fence gates (too tall to jump), cobblestone walls, glass panes and iron bars that join up with their neighbours
@@ -112,8 +119,13 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - water boils away, beds explode, lava runs faster and further, maps show only static, and compasses and clocks spin
   - drifting ash, distant wails and popping lava
   - fire charges (blast powder + Cinder Essence + coal) light fires and portals like flint and steel, one use each
-- **Blocks and items:** 113 blocks and 134 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 141 recipes
-- **Achievements:** 43, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding treasure, fishing and sailing
+- **The Blight** (boss): place three Ashbone Skulls on a T of four soul sand to summon it
+  - it wakes over 10 seconds (it can't be hurt yet), then bursts out with a huge explosion: stand well back
+  - it circles above you firing withering skulls from all three heads, and smashes out of anything that traps it
+  - at half health its bones harden and arrows glance off; finish it up close
+  - a health bar shows at the top of the screen; it drops a Blight Star
+- **Blocks and items:** 114 blocks and 135 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 142 recipes
+- **Achievements:** 45, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding treasure, fishing and sailing
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
 - **Shaders** (Options > Video, on by default; Off gives the classic look):
   - real-time shadows from the sun and moon, including leaves, mobs and players
@@ -137,6 +149,7 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/textures.js` | Paints every block, item, mob and HUD texture with code |
 | `js/blocks.js` | The block list: hardness, best tool, drops, light |
 | `js/items.js` | Items, tools, food, fuel, smelting, crafting recipes, creative tabs |
+| `js/enchant.js` | Enchantments: what each does, what it goes on, and the table's offers |
 | `js/shapes.js` | Blocks that aren't whole cubes (stairs, slabs, fences...): their boxes, and the movement and collision code they need |
 | `js/villages.js` | Village placement and layout, buildings, professions and trades |
 | `js/structures.js` | Dungeons, desert temples, mineshafts and the loot in their chests |

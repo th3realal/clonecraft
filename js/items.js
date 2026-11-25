@@ -109,6 +109,7 @@
   item(395, 'MAGMA_CREAM', 'Magma Cream', 'magma_cream');
   item(396, 'GOLD_NUGGET', 'Gold Nugget', 'gold_nugget');
   item(397, 'FIRE_CHARGE', 'Fire Charge', 'fire_charge');
+  item(398, 'BLIGHT_STAR', 'Blight Star', 'blight_star');
   item(318, 'SHIELD', 'Shield', 'shield', { stack: 1, tool: { kind: 'shield', tier: -1, speed: 1, dur: 336, damage: 1 } });
   // Armour: ids 340-355. slot 0 helmet, 1 chestplate, 2 leggings, 3 boots.
   //   points = armour icons (half each), tough = extra protection from big hits
@@ -149,13 +150,13 @@
   CC.isBlock = id => id > 0 && id < 256;
 
   // Seconds to break block `id` holding item `held` (0 = instant).
-  CC.breakTime = function (id, held) {
+  CC.breakTime = function (id, held, eff) {
     const hard = CC.HARD[id];
     if (hard === Infinity) return Infinity;
     if (hard === 0) return 0;
     const t = CC.toolOf(held);
     let speed = 1;
-    if (t && t.kind === CC.TOOL[id]) speed = t.speed;
+    if (t && t.kind === CC.TOOL[id]) speed = t.speed + (eff ? eff * eff + 1 : 0);   // Efficiency
     else if (t && t.kind === 'sword' && CC.LEAF[id]) speed = 1.5;
     return hard * (CC.canHarvest(id, held) ? 1.5 : 5) / speed;
   };
@@ -291,6 +292,7 @@
   CC.SMELT[B.CLAY] = B.TERRACOTTA;
   CC.RECIPES.push(
     { pattern: ['NNN', 'NNN', 'NNN'], key: { N: [CC.I.GOLD_NUGGET] }, out: [CC.I.GOLD, 1] },
+    { pattern: ['.B.', 'COC', 'OOO'], key: { B: [CC.I.BOOK], C: [CC.I.CRYSTAL], O: [B.OBSIDIAN] }, out: [B.ENCHANT_TABLE, 1] },
     { shapeless: [[CC.I.GOLD]], out: [CC.I.GOLD_NUGGET, 9] },
     { shapeless: [[CC.I.BLAST_POWDER], [CC.I.CINDER_ESSENCE], [CC.I.COAL]], out: [CC.I.FIRE_CHARGE, 3] },
   );
@@ -354,14 +356,14 @@
       B.OAK_SLAB, B.COBBLE_SLAB, B.STONE_SLAB, B.STONEBRICK_SLAB, B.BRICK_SLAB, B.SANDSTONE_SLAB, B.NETHER_BRICK_SLAB,
       B.FENCE, B.GATE, B.NETHER_FENCE, B.COBBLE_WALL, B.LAMP, B.TORCH, B.BOOKSHELF, ...CC.CLOTHS,
       B.TERRACOTTA, B.TERRACOTTA_WHITE, B.TERRACOTTA_LIGHT_GRAY, B.TERRACOTTA_YELLOW, B.TERRACOTTA_ORANGE, B.TERRACOTTA_RED, B.TERRACOTTA_BROWN,
-      B.TABLE, B.FURNACE, B.CHEST, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
+      B.TABLE, B.FURNACE, B.CHEST, B.ENCHANT_TABLE, B.HAY, B.PATH, B.DOOR, B.BED, B.LADDER, B.OBSIDIAN, B.TNT, B.NETHER_BRICKS, B.QUARTZ_BLOCK, B.GLOWSTONE],
     Nature: [B.GRASS, B.DIRT, B.SAND, B.RED_SAND, B.GRAVEL, B.CLAY, B.SNOW, B.ICE, B.WATER, B.LEAVES, B.PALE_LEAVES, B.PINE_LEAVES, B.TEAK_LEAVES, B.SUN_LEAVES, B.CACTUS,
       B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_BLUE, B.FLOWER_WHITE, B.FLOWER_PINK, B.TALLGRASS, B.DEAD_BUSH, B.SUGAR_CANE, B.VINES, B.LILY_PAD, B.COBWEB,
       B.SAPLING, B.PALE_SAPLING, B.PINE_SAPLING, B.TEAK_SAPLING, B.SUN_SAPLING, B.FARMLAND, B.LAVA, B.NETHERRACK, B.SOUL_SAND, B.QUARTZ_ORE, B.SPAWNER,
       B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.CRYSTAL_ORE, B.AMBER_ORE, B.BEDROCK],
     Tools: [...CC.TOOLS, 308, 309, 310, 311, 312, 274, 275, 307, 317, 397, 318, 313, 314, 315, 386, 382, 383, 384, 389],
     Armour: Array.from({ length: 16 }, (_, i) => 340 + i),
-    Items: [360, 361, 362, 363, 391, 392, 393, 394, 395, 396, 397, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 380, 381, 390, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 387, 388, 270,
+    Items: [360, 361, 362, 363, 391, 392, 393, 398, 394, 395, 396, 397, 316, 256, 257, 258, 259, 260, 279, 271, 272, 273, 276, 277, 278, 306, 380, 381, 390, 300, 301, 303, 261, 302, 262, 263, 264, 265, 266, 267, 268, 269, 304, 305, 387, 388, 270,
       ...Array.from({ length: 16 }, (_, i) => 364 + i)],
     Mobs: Object.values(CC.EGGS),
   };

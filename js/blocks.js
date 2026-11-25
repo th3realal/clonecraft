@@ -297,6 +297,21 @@
   CC.CROP[176] = { kind: 'cane', stage: 0, last: false, next: 0 };
   // Nether wart: grows only on soul sand (in fortress gardens), slowly, without water.
   crop(199, 'NETHER_WART', 'Nether Wart', 'wart', 4);
+  // The enchanting table (see enchant.js).
+  def(203, 'ENCHANT_TABLE', 'Enchanting Table', ['enchant_top', 'obsidian', 'enchant_side'], pick(5, 0, { shape: 4, opaque: false, solid: true, box: [0, 0, 0, 16, 12, 16], interact: 'enchant', emit: 7 }));
+  CC.MODEL[203] = 1;
+  // Liquids: ids 11 (water) and 70 (lava) are sources. Flowing liquid has its own ids, one per
+  // level: 204-210 water levels 1-7, 211 falling water; 212-218 lava levels 1-7, 219 falling lava.
+  CC.FLUID = new Uint8Array(N);          // 1 water, 2 lava
+  CC.FLUID_LEVEL = new Uint8Array(N);    // 0 source, 1-7 flowing (weaker), 8 falling
+  CC.FLUID[11] = 1; CC.FLUID[70] = 2;
+  for (let l = 1; l <= 8; l++) {
+    def(203 + l, l === 1 ? 'WATER_FLOW' : null, 'Water', 'water', { shape: 2, blend: true, cullSelf: true, atten: 2, hard: Infinity, drop: 0, hidden: true });
+    def(211 + l, l === 1 ? 'LAVA_FLOW' : null, 'Lava', 'lava', { shape: 2, cullSelf: true, emit: 15, hard: Infinity, drop: 0, hidden: true });
+    CC.FLUID[203 + l] = 1; CC.FLUID[211 + l] = 2; CC.FLUID_LEVEL[203 + l] = CC.FLUID_LEVEL[211 + l] = l;
+  }
+  // An Ashbone Skull set down as a block (three on a T of soul sand summon The Blight).
+  defFacing(220, 'SKULL', 'Ashbone Skull', 'ashbone_skull', 'ashbone_face', { shape: 4, opaque: false, solid: true, hard: 1, box: [4, 0, 4, 12, 8, 12], drop: 393, hidden: true, icon: 'ashbone_skull_item' });
   CC.LOGS = new Uint8Array(N);     // tree trunks (leaves stay alive near them)
   for (const id of [7, 22, 193, 196]) CC.LOGS[id] = 1;
   CC.SAPLING_OF = { 8: 73, 23: 74, 24: 75, 194: 195, 197: 198 };    // leaves -> the sapling they drop

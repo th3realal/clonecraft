@@ -1170,6 +1170,24 @@
   tile('magma_cream', (d, r) => { blob(d, 16, 17, 9, 8, [222, 140, 40], r, 0.25); blob(d, 14, 14, 3, 2.5, [250, 220, 120], r, 0); finish(d); });
   tile('gold_nugget', (d, r) => { blob(d, 16, 17, 6, 5, [242, 200, 66], r, 0.4); blob(d, 14, 15, 2, 1.5, [255, 244, 170], r, 0); finish(d); });
   tile('fire_charge', (d, r) => { disc(d, 16, 16, 9, [70, 40, 30], r); for (let k = 0; k < 18; k++) px(d, 9 + ((r() * 14) | 0), 9 + ((r() * 14) | 0), [250, 130 + r() * 90, 30]); finish(d); });
+  // The enchanting table: a red cloth top with crystal corners, over dark obsidian sides.
+  tile('enchant_top', (d, r) => {
+    surface(d, r, [150, 30, 36], 0.12, 0.08);
+    for (let k = 0; k < S; k++) { px(d, k, 0, [40, 20, 40]); px(d, k, 31, [40, 20, 40]); px(d, 0, k, [40, 20, 40]); px(d, 31, k, [40, 20, 40]); }
+    for (const [x, y] of [[3, 3], [26, 3], [3, 26], [26, 26]]) rect(d, x, y, x + 2, y + 2, [98, 226, 238]);
+    for (let k = 8; k < 24; k++) { px(d, k, 15, [200, 160, 60]); px(d, 15, k, [200, 160, 60]); }
+  });
+  tile('enchant_side', (d, r) => {
+    surface(d, r, [28, 20, 36], 0.18, 0.1);
+    rect(d, 0, 0, 31, 7, [150, 30, 36], r);
+    for (let x = 0; x < S; x += 4) rect(d, x, 8, x + 1, 9, [150, 30, 36]);
+    for (let k = 0; k < 6; k++) px(d, 4 + ((r() * 24) | 0), 14 + ((r() * 14) | 0), [120, 90, 160]);
+  });
+  tile('blight_star', (d, r) => {
+    const pts = [];
+    for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283 - 1.571, rad = k % 2 ? 5 : 13; pts.push([16 + Math.cos(a) * rad, 16 + Math.sin(a) * rad]); }
+    poly(d, pts, [214, 226, 240], r); disc(d, 16, 16, 3.5, [250, 252, 255]); finish(d);
+  });
   tile('ash', d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px(d, x, y, [90, 86, 84]); });
 
   // ------------------------------------------------------------ painting ---

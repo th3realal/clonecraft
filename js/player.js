@@ -52,9 +52,9 @@
 
       const fx = Math.floor(this.x), fz = Math.floor(this.z);
       const feet = w.get(fx, Math.floor(this.y + 0.1), fz), waist = w.get(fx, Math.floor(this.y + 0.9), fz);
-      this.inWater = feet === B.WATER || waist === B.WATER;
-      this.inLava = feet === B.LAVA || waist === B.LAVA;
-      this.headInWater = w.get(fx, Math.floor(this.y + this.eye), fz) === B.WATER;
+      this.inWater = CC.FLUID[feet] === 1 || CC.FLUID[waist] === 1;
+      this.inLava = CC.FLUID[feet] === 2 || CC.FLUID[waist] === 2;
+      this.headInWater = CC.FLUID[w.get(fx, Math.floor(this.y + this.eye), fz)] === 1;
       this.onLadder = !this.flying && !!(CC.CLIMB[feet] || CC.CLIMB[waist]);
       this.inFire = feet === B.FIRE || waist === B.FIRE;
       this.inPortal = !!(CC.PORTAL[feet] || CC.PORTAL[waist]);
@@ -144,7 +144,7 @@
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = world.get(x, y, z);
-      if (id !== B.AIR && (liquids || CC.SHAPE[id] !== 2) && !CC.NOTARGET[id]) {
+      if (id !== B.AIR && (liquids === 'source' ? CC.SHAPE[id] !== 2 || CC.FLUID_LEVEL[id] === 0 : liquids || CC.SHAPE[id] !== 2) && !CC.NOTARGET[id]) {   // 'source': buckets look past running liquid
         if (CC.SHAPE[id] >= 4) {
           // Partly-filled blocks (slabs, stairs, fences...): only their boxes count, so you can aim past the gaps.
           const bx = x, bz = z, by = y;

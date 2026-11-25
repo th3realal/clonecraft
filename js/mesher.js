@@ -141,6 +141,10 @@
     }
   }
 
+  // How far below the top of its cell each liquid's surface sits (in 1/16 block).
+  const FLUID = CC.FLUID, LIQTOP = new Uint8Array(256);
+  for (let id = 0; id < 256; id++) if (FLUID[id]) { const l = CC.FLUID_LEVEL[id]; LIQTOP[id] = l === 0 || l === 8 ? 2 : Math.min(14, 2 + Math.round(l * 1.6)); }
+
   CC.smoothLight = true;   // Options > Video > Smooth Lighting
   CC.fastLeaves = false;   // Options > Video > Fancy Leaves (off = hide faces between leaves)
 
@@ -232,10 +236,17 @@
             }
 
             const blend = BLEND[id], cull = CULLSELF[id] || (CC.fastLeaves && LEAF[id]), glow = EMIT[id] * 4;
-            const lowered = shape === 2 && R[i + A] !== id ? 2 : 0;   // water surface sits a little low
+            // Liquid surfaces sit lower the weaker the flow (a source is nearly full).
+            const fl = FLUID[id], lowered = shape === 2 && FLUID[R[i + A]] !== fl ? LIQTOP[id] : 0;
             for (let f = 0; f < 6; f++) {
               const nb = i + nOff[f], nid = R[nb];
-              if (OPAQUE[nid] || (cull && nid === id)) continue;
+              if (OPAQUE[nid]) continue;
+              if (fl) {
+                if (FLUID[nid] === fl) {
+                  if (f === 2 || f === 3) continue;                         // no faces between liquid stacked on liquid
+                  if ((FLUID[R[nb + A]] === fl ? 0 : LIQTOP[nid]) <= lowered) continue;   // a side only shows above a lower neighbour
+                }
+              } else if (cull && nid === id) continue;
               // Smooth lighting: each corner averages the 4 cells around it.
               for (let k = 0; k < 4; k++) {
                 const j = f * 4 + k;

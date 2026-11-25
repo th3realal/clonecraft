@@ -264,6 +264,20 @@
     drops: [],
     parts: [P('body', [8, 8, 8], [0, 0, 0], [-4, 0, -4], skin('magma_skin', 'magma_face'))],
   };
+  // The Blight: a three-headed skeletal horror raised from Ashbone Skulls and soul sand.
+  // It wakes over 10 seconds, bursts out with an explosion, then circles above you firing
+  // withering skulls from all three heads. Below half health its bones harden: arrows glance off.
+  const BLIGHT = skin('ashbone_bone');
+  CC.MOBS.blight = {
+    name: 'The Blight', hp: 300, w: 0.9, h: 3.5, speed: 3.2, hostile: true, boss: true, flies: true, fireproof: true, heavy: true, range: 64,
+    drawScale: 1.4, drops: [[398, 1, 1]],
+    parts: [P('spine', [3, 18, 3], [0, 8, 0], [-1.5, 0, -1.5], BLIGHT),
+      P('rib1', [12, 2, 3], [0, 22, 0], [-6, 0, -1.5], BLIGHT), P('rib2', [10, 2, 3], [0, 18, 0], [-5, 0, -1.5], BLIGHT), P('rib3', [8, 2, 3], [0, 14, 0], [-4, 0, -1.5], BLIGHT),
+      P('shoulders', [22, 3, 3], [0, 26, 0], [-11, 0, -1.5], BLIGHT),
+      P('head', [8, 8, 8], [0, 29, 0], [-4, 0, -4], skin('ashbone_skull', 'ashbone_face'), 'head'),
+      P('headL', [6, 6, 6], [-10, 27, 0], [-3, 0, -3], skin('ashbone_skull', 'ashbone_face'), 'head'),
+      P('headR', [6, 6, 6], [10, 27, 0], [-3, 0, -3], skin('ashbone_skull', 'ashbone_face'), 'head')],
+  };
   // A boat: not alive, but built like a mob so it can be hit, saved and ridden.
   const PLANK = skin('planks');
   CC.MOBS.boat = {
@@ -318,10 +332,11 @@
         if (this.love > 0) ctx.particles('heart_p', this.x, this.y + this.h, this.z, 1, 0.6);
       }
       if (d.vehicle) return this.vehicleUpdate(ctx, dt);
+      if (d.boss) return this.bossUpdate(ctx, dt);
       const pdist = Math.hypot(p.x - this.x, p.z - this.z);
 
       // Monsters give up when far away (they respawn closer).
-      if (d.hostile && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
+      if (d.hostile && !d.boss && (pdist > 64 || (pdist > 32 && Math.random() < dt * 0.025) || !ctx.hostileAllowed())) return false;
 
       // On fire (from fire blocks, lava or fireballs): 1 damage a second until it goes out.
       if (this.fireT > 0 && !d.fireproof) {
@@ -436,7 +451,7 @@
         let floor = false;
         for (let k = 0; k <= 3 && !floor; k++) {
           const id = w.get(Math.floor(ax), Math.floor(this.y) - k, Math.floor(az));
-          floor = CC.SOLID[id] || id === B.WATER;
+          floor = CC.SOLID[id] || CC.FLUID[id] === 1;
         }
         if (!floor) { speed = 0; this.wantYaw += Math.PI; this.wander = 0.5; this.detour = 0.6; }
       }
@@ -558,6 +573,42 @@
       this.headPitch += (Math.max(-0.8, Math.min(0.8, -pitch)) - this.headPitch) * Math.min(1, dt * 8);
     }
 
+    bossUpdate(ctx, dt) {
+      const d = this.def, w = ctx.world, p = ctx.player;
+      if (!ctx.hostileAllowed()) return false;
+      // Waking up: it hangs still, gathering health, then bursts free.
+      if (this.spawnT > 0) {
+        this.spawnT -= dt; this.invuln = 1; this.vx = this.vz = this.vy = 0;
+        this.hp = Math.max(1, Math.round(d.hp * (1 - this.spawnT / 10)));
+        this.charging = Math.floor(this.clock * 6) % 2;
+        if (this.spawnT <= 0) { this.spawnT = 0; this.hp = d.hp; this.charging = 0; ctx.explode(this.x, this.y + 1.5, this.z, 7, this); }
+        return true;
+      }
+      this.armored = this.hp <= d.hp / 2;
+      if ((this.regenT = (this.regenT || 0) + dt) >= 1) { this.regenT = 0; this.hp = Math.min(d.hp, this.hp + 1); }
+      const t = ctx.canTarget() && Math.hypot(p.x - this.x, p.z - this.z) < d.range ? p : null;
+      this.target = t;
+      let speed = 0;
+      if (t) {
+        // Circle around and above you (closer and lower once its bones have hardened).
+        this.orbit = (this.orbit || Math.random() * 6) + dt * 0.35;
+        const r = this.armored ? 6 : 10, gx = t.x + Math.cos(this.orbit) * r, gz = t.z + Math.sin(this.orbit) * r;
+        this.flyY = t.y + (this.armored ? 2.5 : 5);
+        this.wantYaw = Math.atan2(-(gx - this.x), -(gz - this.z));
+        speed = Math.min(d.speed, Math.hypot(gx - this.x, gz - this.z) * 1.5);
+        this.lookAt(t, dt);
+        this.mainT = (this.mainT || 0) - dt; this.sideT = (this.sideT || 0) - dt;
+        if (this.mainT <= 0 && CC.sees(w, this.x, this.y + 3.3, this.z, t.x, t.y + 1.5, t.z)) { this.mainT = ctx.difficulty() === 'hard' ? 1.2 : 2; ctx.bossShot(this, t, 0); }
+        if (this.sideT <= 0) { this.sideT = 3 + Math.random(); ctx.bossShot(this, t, Math.random() < 0.5 ? -1 : 1); }
+      } else { this.flyY = this.y; if ((this.wander -= dt) <= 0) { this.wander = 3; this.wantYaw = Math.random() * TAU; } speed = 1; }
+      let rel = ((this.wantYaw - this.yaw) % TAU + TAU * 1.5) % TAU - Math.PI;
+      this.yaw += Math.max(-dt * 3, Math.min(dt * 3, rel));
+      const wall = (() => { this.physics(ctx, dt, speed, t); return this.lastWall; })();
+      // Hemmed in? It smashes its way out.
+      if ((this.breakT = (this.breakT || 0) - dt) <= 0 && CC.bodyHits(w, this.x, this.y, this.z, this.hw + 0.3, this.h + 0.3)) { this.breakT = 1; ctx.bossBreak(this); }
+      return true;
+    }
+
     // Boats float on water and are steered by whoever rides them (this.input: fwd, back, left, right).
     vehicleUpdate(ctx, dt) {
       const w = ctx.world, inp = this.input || {};
@@ -565,12 +616,13 @@
       const turn = ((inp.left ? 1 : 0) - (inp.right ? 1 : 0)) * 2.4 * dt;
       this.yaw += turn; this.turned = turn;
       const wy = Math.floor(this.y + 0.25), here = w.get(Math.floor(this.x), wy, Math.floor(this.z)), below = w.get(Math.floor(this.x), wy - 1, Math.floor(this.z));
-      const afloat = here === B.WATER || below === B.WATER;
+      const afloat = CC.FLUID[here] === 1 || CC.FLUID[below] === 1;
       const push = ((inp.fwd ? 1 : 0) - (inp.back ? 0.5 : 0)) * (afloat ? 9 : 1.2);
       this.vx += (-Math.sin(this.yaw) * push - this.vx * (afloat ? 0.9 : 6)) * dt;
       this.vz += (-Math.cos(this.yaw) * push - this.vz * (afloat ? 0.9 : 6)) * dt;
-      if (here === B.WATER) this.vy = Math.min(this.vy + 30 * dt, 2);            // bob back up to the surface
-      else if (below === B.WATER && this.y - wy < 0.3) this.vy *= Math.max(0, 1 - 8 * dt);
+      if (afloat) { const c = CC.flowVector(w, this.x, this.y + 0.1, this.z) || CC.flowVector(w, this.x, this.y - 0.5, this.z); if (c) { this.vx += c[0] * 3 * dt; this.vz += c[1] * 3 * dt; } }
+      if (CC.FLUID[here] === 1) this.vy = Math.min(this.vy + 30 * dt, 2);            // bob back up to the surface
+      else if (CC.FLUID[below] === 1 && this.y - wy < 0.3) this.vy *= Math.max(0, 1 - 8 * dt);
       else this.vy -= 25 * dt;
       moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
       this.walk = 0;
@@ -586,16 +638,16 @@
       this.vx += (fx - this.vx) * grip;
       this.vz += (fz - this.vz) * grip;
       const at = w.get(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z));
-      this.inWater = at === B.WATER;
+      this.inWater = CC.FLUID[at] === 1;
       if (!d.fireproof && !this.dead) {
-        if (at === B.LAVA && (this.lavaT = (this.lavaT || 0) + dt) > 0.5) { this.lavaT = 0; this.invuln = 0; this.damage(4, null, ctx); this.fireT = 8; }
+        if (CC.FLUID[at] === 2 && (this.lavaT = (this.lavaT || 0) + dt) > 0.5) { this.lavaT = 0; this.invuln = 0; this.damage(4, null, ctx); this.fireT = 8; }
         if (at === B.FIRE || w.get(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z)) === B.FIRE) this.fireT = Math.max(this.fireT || 0, 8);
       }
       if (d.flies) {                                                // hover toward the height it wants
         const want = this.dead ? -4 : Math.max(-2.5, Math.min(2.5, ((this.flyY === undefined ? this.y : this.flyY) - this.y) * 2));
         this.vy += (want - this.vy) * Math.min(1, dt * 4);
       } else this.vy -= 30 * dt;
-      if (this.inWater) this.vy = Math.min(this.vy + 44 * dt, 2.2);
+      if (this.inWater) { this.vy = Math.min(this.vy + 44 * dt, 2.2); const c = CC.flowVector(w, this.x, this.y + 0.4, this.z); if (c) { this.vx += c[0] * 4 * dt; this.vz += c[1] * 4 * dt; } }
       if (d.flutter && !this.onGround) this.vy = Math.max(this.vy, -3);
       const wasGround = this.onGround;
       const wall = moveBox(w, this, this.vx * dt, this.vy * dt, this.vz * dt);
@@ -636,7 +688,7 @@
           if (this.def.rare && from && from.player) for (const [id, chance] of this.def.rare) if (Math.random() < chance) ctx.spawnDrop({ id, count: 1, dmg: 0 }, this.x, this.y + 0.5, this.z);
           if (this.def.blob && this.size >= 2 && Math.random() < 0.3) ctx.spawnDrop({ id: 395, count: 1, dmg: 0 }, this.x, this.y + 0.3, this.z);   // some drops only come from a player's kill
           for (const [id, lo, hi] of drops) {
-            const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+            const n = lo + Math.floor(Math.random() * (hi - lo + 1 + ((from && from.looting) || 0)));   // Looting: a few more
             if (n > 0) ctx.spawnDrop({ id, count: n, dmg: 0 }, this.x, this.y + 0.5, this.z);
           }
         }
@@ -659,6 +711,7 @@
       if (this.dead) M.turnZ(BASE, Math.min(1, this.dead * 4) * Math.PI / 2);
       if (this.baby) M.grow(BASE, 0.5, 0.5, 0.5);
       if (this.size) M.grow(BASE, this.size, this.size, this.size);
+      if (d.drawScale) M.grow(BASE, d.drawScale, d.drawScale, d.drawScale);
       if (this.fuse > 0) { const s = 1 + this.fuse * 0.12 + Math.sin(this.fuse * 30) * 0.02; M.grow(BASE, s, 1 + this.fuse * 0.05, s); }
       const sw = Math.sin(this.phase) * 0.8 * this.walk, hurt = this.hurt > 0 || this.dead ? 1 : 0;
       const flash = (this.fuse > 0 && Math.floor(this.fuse * 6) % 2) || (this.charging > 0.5 && Math.floor(this.clock * 10) % 2) ? 1 : 0;
@@ -725,7 +778,7 @@
       if (this.stuck) {
         // Arrows the player shot can be picked back up.
         const p = ctx.player;
-        if (this.shooter === p && ctx.alive() && this.age > 0.5 && Math.abs(p.x - this.x) < 1.2 && Math.abs(p.z - this.z) < 1.2 && Math.abs(p.y + 0.9 - this.y) < 1.6) {
+        if (this.shooter === p && !this.noPickup && ctx.alive() && this.age > 0.5 && Math.abs(p.x - this.x) < 1.2 && Math.abs(p.z - this.z) < 1.2 && Math.abs(p.y + 0.9 - this.y) < 1.6) {
           if (ctx.creative() || ctx.give({ id: I.ARROW, count: 1, dmg: 0 }) === 0) { ctx.sound('pop'); return false; }
         }
         return this.age < 60;
@@ -735,7 +788,7 @@
         this.vy -= 20 * dt;
         const drag = Math.pow(0.99, dt * 20);
         this.vx *= drag; this.vy *= drag; this.vz *= drag;
-      } else if (Math.random() < dt * 20) ctx.particles('smoke', this.x, this.y, this.z, 1, 0.2);
+      } else if (Math.random() < dt * 20) ctx.particles(this.skull ? 'ash' : 'smoke', this.x, this.y, this.z, 1, 0.2);
       const v = Math.hypot(this.vx, this.vy, this.vz), step = v * dt;
       const dx = this.vx / v, dy = this.vy / v, dz = this.vz / v;
       const block = CC.raycast(w, this.x, this.y, this.z, dx, dy, dz, step);
@@ -752,9 +805,10 @@
         const t = hit ? hit.t : block.t;
         const bx = this.x + dx * t, by = this.y + dy * t, bz = this.z + dz * t;
         if (hit && hit.mob && hit.mob.def.weeper && this.deflected) { hit.mob.invuln = 0; hit.mob.damage(1000, { x: bx, z: bz, player: true }, ctx); ctx.returned(); }
-        else if (hit && hit.player) ctx.hurtPlayer(ctx.scaleDamage(6), this.shooter.def ? this.shooter.def.name : 'fireball', bx - dx, bz - dz, this.shooter.def ? this.shooter : null);
+        else if (hit && hit.player) { ctx.hurtPlayer(ctx.scaleDamage(this.skull ? 8 : 6), this.shooter.def ? this.shooter.def.name : 'fireball', bx - dx, bz - dz, this.shooter.def ? this.shooter : null); if (this.skull) ctx.witherPlayer(10); }
+        else if (hit && hit.mob && this.skull && !hit.mob.def.boss) hit.mob.damage(8, this.shooter, ctx);
         ctx.explode(bx - dx * 0.3, by - dy * 0.3, bz - dz * 0.3, 1, this.shooter && this.shooter.def ? this.shooter : null);
-        for (let k = 0; k < 4; k++) ctx.placeFire(Math.floor(bx + Math.random() * 3 - 1.5), Math.floor(by + Math.random() * 2 - 0.5), Math.floor(bz + Math.random() * 3 - 1.5));
+        if (!this.skull) for (let k = 0; k < 4; k++) ctx.placeFire(Math.floor(bx + Math.random() * 3 - 1.5), Math.floor(by + Math.random() * 2 - 0.5), Math.floor(bz + Math.random() * 3 - 1.5));
         return false;
       }
       if (hit && this.fire) {                              // fireball: 5 damage and sets the target alight
@@ -767,11 +821,15 @@
         ctx.placeFire(fx, fy, fz);
         return false;
       }
+      if (hit && hit.mob && hit.mob.armored && !this.fire) { ctx.sound('step', this); return false; }   // glances off
       if (hit) {
         let dmg = Math.ceil(v / 10);
         if (this.crit) dmg += Math.floor(Math.random() * (dmg / 2 + 2));
+        if (this.powerL) dmg = Math.ceil(dmg * (1 + 0.25 * (this.powerL + 1)));
+        if (this.flame && hit.mob && !hit.mob.def.fireproof) hit.mob.fireT = 5;
+        if (this.flame && hit.player) ctx.ignitePlayer(5);
         if (hit.player) ctx.hurtPlayer(ctx.scaleDamage(dmg), this.shooter.def ? this.shooter.def.name : 'arrow', this.x - dx, this.z - dz, this.shooter.def ? this.shooter : null);
-        else hit.mob.damage(dmg, this.shooter === p ? { x: this.x - dx * 2, z: this.z - dz * 2, player: true, arrow: true } : this.shooter, ctx, 0.6);
+        else hit.mob.damage(dmg, this.shooter === p ? { x: this.x - dx * 2, z: this.z - dz * 2, player: true, arrow: true } : this.shooter, ctx, 0.6 + (this.punch || 0) * 1.2);
         return false;
       }
       if (block && CC.SOLID[block.id]) {
@@ -791,7 +849,7 @@
         M.at(m, this.x - cam.x, this.y - cam.y, this.z - cam.z);
         M.turnY(m, this.age * 6); M.turnX(m, this.age * 4);
         M.grow(m, s, s, s); M.move(m, -0.5, -0.5, -0.5);
-        r.mesh = cubeMesh(renderer, 'fireball', 16, T('fireball'));
+        r.mesh = this.skull ? cubeMesh(renderer, 'skullball', 16, T('ashbone_face')) : cubeMesh(renderer, 'fireball', 16, T('fireball'));
         return;
       }
       const r = record(out, this.light), m = r.model;
@@ -913,14 +971,14 @@
       this.age += dt;
       if (this.gone || Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) > 32) return false;
       const fx = Math.floor(this.x), fz = Math.floor(this.z);
-      this.inWater = w.get(fx, Math.floor(this.y + 0.05), fz) === B.WATER;
+      this.inWater = CC.FLUID[w.get(fx, Math.floor(this.y + 0.05), fz)] === 1;
       if (this.inWater) {
-        const surface = Math.floor(this.y + 0.05) + (w.get(fx, Math.floor(this.y + 0.05) + 1, fz) === B.WATER ? 1 : 0.88);
+        const surface = Math.floor(this.y + 0.05) + (CC.FLUID[w.get(fx, Math.floor(this.y + 0.05) + 1, fz)] === 1 ? 1 : 0.88);
         this.vy += ((surface - this.y) * 30 - this.vy * 6) * dt;
         this.vx *= Math.max(0, 1 - 4 * dt); this.vz *= Math.max(0, 1 - 4 * dt);
         if (this.bite > 0) {
           this.bite -= dt; this.vy = -1.5;
-          if (this.bite <= 0) this.wait = 5 + Math.random() * 20;             // got away
+          if (this.bite <= 0) this.wait = Math.max(1, 5 + Math.random() * 20 - 5 * (this.lure || 0));   // got away
         } else if ((this.wait -= dt) <= 0) {
           this.bite = 0.9;
           ctx.particles('spark', this.x, this.y + 0.2, this.z, 6, 0.6);
@@ -973,8 +1031,9 @@
         }
       }
       if (!this.stack.count) return false;
-      const inWater = w.get(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z)) === B.WATER;
+      const inWater = CC.FLUID[w.get(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z))] === 1;
       this.vy = inWater ? Math.min(this.vy + 20 * dt, 1) : this.vy - 18 * dt;
+      if (inWater) { const c = CC.flowVector(w, this.x, this.y + 0.1, this.z); if (c) { this.vx += c[0] * 5 * dt; this.vz += c[1] * 5 * dt; } }
       const f = Math.pow(this.onGround ? 0.002 : 0.4, dt);
       this.vx *= f; this.vz *= f;
       if (boxHits(w, this.x, this.y, this.z, this.hw, this.h)) this.y = Math.floor(this.y) + 1.01;   // pushed out of blocks
@@ -1058,7 +1117,7 @@
         const x = Math.floor(p.x + Math.cos(a) * d), z = Math.floor(p.z + Math.sin(a) * d);
         return w.chunk(x >> 4, z >> 4) ? [x, z] : null;
       };
-      const free = (x, y, z) => !CC.SOLID[w.get(x, y, z)] && !CC.SOLID[w.get(x, y + 1, z)] && w.get(x, y, z) !== B.WATER;
+      const free = (x, y, z) => !CC.SOLID[w.get(x, y, z)] && !CC.SOLID[w.get(x, y + 1, z)] && CC.FLUID[w.get(x, y, z)] !== 1;
 
       if (passive < 12 && Math.random() < 0.35) {
         const s = spot(24, 64);
@@ -1126,7 +1185,7 @@
         for (let tries = 0; tries < 6; tries++) {
           const y = yLo + Math.floor(Math.random() * (yHi - yLo));
           for (let yy = y; yy > yLo - 10 && yy > 1; yy--) {
-            if (CC.SOLID[w.get(x, yy, z)] && !CC.SOLID[w.get(x, yy + 1, z)] && !CC.SOLID[w.get(x, yy + 2, z)] && w.get(x, yy + 1, z) !== B.LAVA) return yy + 1;
+            if (CC.SOLID[w.get(x, yy, z)] && !CC.SOLID[w.get(x, yy + 1, z)] && !CC.SOLID[w.get(x, yy + 2, z)] && CC.FLUID[w.get(x, yy + 1, z)] !== 2) return yy + 1;
           }
         }
         return -1;
@@ -1189,8 +1248,8 @@
     // Animals, villagers, guards and dropped items are saved with the world; monsters are not.
     save() {
       return {
-        mobs: this.mobs.filter(m => !m.def.hostile && !m.dead).map(m => [m.type, +m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2), m.hp, +m.yaw.toFixed(2), m.saveExtra()]),
-        drops: this.drops.map(d => [d.stack.id, d.stack.count, d.stack.dmg || 0, +d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2), Math.round(d.age)]),
+        mobs: this.mobs.filter(m => (!m.def.hostile || m.def.boss) && !m.dead).map(m => [m.type, +m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2), m.hp, +m.yaw.toFixed(2), m.saveExtra()]),
+        drops: this.drops.map(d => [d.stack.id, d.stack.count, d.stack.dmg || 0, d.stack.ench || 0, +d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2), Math.round(d.age)]),
       };
     }
     load(data) {
@@ -1203,8 +1262,10 @@
           if (m.age < 0) { m.hw = m.def.w / 4; m.h = m.def.h / 2; }
         }
       }
-      for (const [id, count, dmg, x, y, z, age] of data.drops || []) {
-        const d = new Drop({ id, count, dmg }, x, y, z, 0, 0, 0, 0); d.age = age; this.drops.push(d);
+      for (const row of data.drops || []) {
+        if (row.length === 7) row.splice(3, 0, 0);                  // older saves had no enchantments
+        const [id, count, dmg, ench, x, y, z, age] = row;
+        const d = new Drop(Object.assign({ id, count, dmg }, ench ? { ench } : {}), x, y, z, 0, 0, 0, 0); d.age = age; this.drops.push(d);
       }
     }
   };

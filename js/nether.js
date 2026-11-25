@@ -22,8 +22,20 @@
     column() { this.biome = 4; return 64; }
 
     // Positive = rock. Two layers of 3D noise, pushed solid near the floor and ceiling.
+    // The fortress nearest the world's spawn point (seen from where your first portal arrives) stands in a
+    // huge open cavern, so you can spot it as soon as you come through.
+    setAnchor(x, z) {
+      this.anchor = [x, z];
+      this.anchorF = CC.Fortresses.at(this, Math.floor(x / CC.Fortresses.REGION), Math.floor(z / CC.Fortresses.REGION));
+    }
+
     density(x, y, z) {
       let d = this.n1.n3(x / 60, y / 34, z / 60) + this.n2.n3(x / 24, y / 16, z / 24) * 0.45;
+      const f = this.anchorF;
+      if (f) {
+        const hd = Math.hypot(x - f.x, z - f.z);
+        if (hd < 72 && y > 28 && y < 104) d -= (1 - hd / 72) * 1.6 * Math.max(0, 1 - Math.abs(y - f.y - 8) / 44);
+      }
       if (y < 26) d += (26 - y) / 26 * 1.3;
       if (y > 102) d += (y - 102) / 25 * 1.4;
       return d - 0.05;
@@ -125,16 +137,21 @@
   // One fortress may stand in each 320x320 region: two long bridges crossing at a
   // central hall, parts of them roofed over as corridors, with balconies at the
   // bridge ends. Two or more of those balconies hold Cinder spawners.
-  const REGION = 320;
+  const REGION = 224;                 // one fortress region; most regions (80%) have one
   const cache = new Map();
 
   function fortressAt(gen, rx, rz) {
-    const key = gen.seed + ':' + rx + ',' + rz;
+    const anchored = gen.anchor && rx === Math.floor(gen.anchor[0] / REGION) && rz === Math.floor(gen.anchor[1] / REGION);
+    const key = gen.seed + ':' + rx + ',' + rz + (anchored ? ':' + gen.anchor.join(',') : '');
     if (cache.has(key)) return cache.get(key);
     const r = CC.rng(CC.hash2(rx, rz, gen.seed + 4049) * 4294967296);
     let f = null;
-    if (r() < 0.6) {
-      const x = rx * REGION + 80 + Math.floor(r() * (REGION - 160)), z = rz * REGION + 80 + Math.floor(r() * (REGION - 160));
+    if (anchored || r() < 0.8) {
+      let x = rx * REGION + 64 + Math.floor(r() * (REGION - 128)), z = rz * REGION + 64 + Math.floor(r() * (REGION - 128));
+      if (anchored) {                       // the first fortress sits a short walk from where your first portal comes out
+        const a = r() * Math.PI * 2;
+        x = gen.anchor[0] + Math.round(Math.cos(a) * 28); z = gen.anchor[1] + Math.round(Math.sin(a) * 28);
+      }
       f = { id: key, x, z, y: 48 + Math.floor(r() * 18), arms: [], boxes: [] };
       const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       let spawners = 0;
