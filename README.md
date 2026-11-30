@@ -51,11 +51,14 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - dungeons: mossy cobblestone rooms deep underground with a monster spawner and one or two chests
   - desert temples: sandstone pyramids with a hidden room under the floor holding four chests (careful: there's TNT under it)
   - mineshafts: long tunnels propped with wooden beams, with cobwebs and the occasional chest
-  - strongholds: nine buried stone-brick mazes (three 500-750 blocks from the middle of the world, six more further out) with corridors, a crossing, a library full of bookshelves and cobwebs, storerooms, and the portal room; some of the bricks hide Stonemites
+  - strongholds: buried stone-brick mazes in rings around the middle of the world, as in the real game (three 1,280-2,816 blocks out, six at 4,352-5,888, ten at 7,424-8,960) with corridors, a crossing, a library full of bookshelves and cobwebs, storerooms, and the portal room; some of the bricks hide Stonemites
   - each chest's loot is rolled the first time you open it
 - **Modes:** **Creative** (every block and item, flight, instant breaking) and **Survival**
 - **Survival:**
   - health, hunger with hidden saturation, regeneration when well fed, starving, drowning, fall damage, and dropping everything when you die
+  - the numbers follow the real game: walking, sprinting, sneaking and flying speeds, jump height, fall damage (half a heart per block past three), hunger costs, breath, burning, reach (4.5 blocks; 5 in Creative)
+  - spoiled meat and raw chicken can give you food poisoning (your hunger bar turns green and drains faster for 30 seconds)
+  - monsters only spawn in complete darkness, so a few torches keep an area safe; crops, saplings, sugar cane and nether wart grow at the real game's pace
   - difficulty settings: Peaceful, Easy, Normal, Hard
 - **Tools:**
   - pickaxes, axes, shovels and swords in wood, stone, iron, gold and crystal

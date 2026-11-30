@@ -180,7 +180,7 @@
     if (!CC.canHarvest(id, held)) return [];
     const crop = CC.CROP[id];
     if (crop && crop.kind === 'wheat') return crop.last ? [[CC.I.WHEAT, 1], [CC.I.SEEDS, Math.floor(rnd() * 4)]].filter(d => d[1]) : [[CC.I.SEEDS, 1]];
-    if (crop && crop.kind === 'carrot') return [[CC.I.CARROT, crop.last ? 1 + Math.floor(rnd() * 4) : 1]];
+    if (crop && crop.kind === 'carrot') return [[CC.I.CARROT, crop.last ? 2 + Math.floor(rnd() * 4) : 1]];
     if (crop && crop.kind === 'wart') return [[CC.I.NETHER_WART, crop.last ? 2 + Math.floor(rnd() * 3) : 1]];
     if (id === B.TALLGRASS) return rnd() < 0.125 ? [[CC.I.SEEDS, 1]] : [];
     if (id === B.GLOWSTONE) return [[CC.I.GLOWSTONE_DUST, 2 + Math.floor(rnd() * 3)]];

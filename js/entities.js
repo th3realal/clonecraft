@@ -45,6 +45,27 @@
     return !hit || !CC.OPAQUE[hit.id];
   }
   CC.sees = sees;
+  // Lamp light (0-15) at a block, worked out like the game's lighting: light from each glowing
+  // block loses one level per step through open space. Used for spawning, so it's exact.
+  function blockLight(world, x, y, z) {
+    const seen = new Map(), q = [[x, y, z, 0]];
+    let best = CC.EMIT[world.get(x, y, z)] || 0;
+    seen.set(x + ',' + y + ',' + z, 1);
+    for (let i = 0; i < q.length && i < 6000; i++) {
+      const [cx, cy, cz, d] = q[i];
+      if (d >= 14 || 15 - d <= best) continue;
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = cx + dx, ny = cy + dy, nz = cz + dz, k = nx + ',' + ny + ',' + nz;
+        if (seen.has(k) || ny < 0 || ny >= H) continue;
+        seen.set(k, 1);
+        const id = world.get(nx, ny, nz), e = CC.EMIT[id];
+        if (e) best = Math.max(best, e - d - 1);
+        if (!CC.OPAQUE[id]) q.push([nx, ny, nz, d + 1]);
+      }
+    }
+    return Math.max(0, best);
+  }
+  CC.blockLight = blockLight;
   const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
   // ------------------------------------------------------- draw records ---
@@ -1175,7 +1196,7 @@
             if (CC.openSky(w, x, y + 1, z)) continue;
           }
           if (!CC.SOLID[w.get(x, y, z)] || !free(x, y + 1, z)) continue;
-          if (lightAt(w, x, y + 1, z, true)[1] > 0.5) continue;  // too close to a torch or lamp
+          if (blockLight(w, x, y + 1, z) > 0) continue;   // monsters only appear in total darkness (no lamp light at all)
           if (Math.hypot(x - p.x, z - p.z) < 20) continue;
           const roll = Math.random();
           this.addMob(roll < 0.08 ? 'voidwalker' : roll < 0.33 ? 'shambler' : roll < 0.6 ? 'archer' : roll < 0.83 ? 'puffcap' : 'spider', x + 0.5, y + 1.01, z + 0.5);

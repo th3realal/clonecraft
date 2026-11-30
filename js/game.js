@@ -23,7 +23,7 @@
   let target = null, targetMob = null, breakProgress = 0, breakKey = '', digTimer = 0;
   let frozen = false;                             // the paused world has been drawn and doesn't need redrawing
   let maps = [], riding = null, heldTimer = 0, withered = 0, witherT = 0, ambientT = 0;          // explored maps; the boat you're sitting in
-  let waterTimer = 0;
+  let waterTimer = 0, hungerT = 0;                // hungerT: food poisoning time left
   let sprintTap = 0, sprintHeld = false, jumpTap = 0;
   let saveTimer = 0, regenTimer = 0, airTimer = 0, furnaceTimer = 0, fov = 70;
   let eating = 0, eatSound = 0, invuln = 0, hurtFlash = 0, deathMsg = '', hudDirty = true;
@@ -436,7 +436,7 @@
   function throwStack(st) {
     if (!st || !player) return;
     const f = player.forward();
-    ents.addDrop(Object.assign({ id: st.id, count: st.count, dmg: st.dmg || 0 }, st.ench ? { ench: st.ench } : {}, st.box ? { box: st.box } : {}), player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 1.5);
+    ents.addDrop(Object.assign({ id: st.id, count: st.count, dmg: st.dmg || 0 }, st.ench ? { ench: st.ench } : {}, st.box ? { box: st.box } : {}), player.x, player.y + player.eye - 0.3, player.z, f[0] * 5, f[1] * 5 + 1.5, f[2] * 5, 2);   // you can't grab it back for 2 seconds
   }
   function held() { return inv.slots[inv.sel]; }
 
@@ -507,6 +507,7 @@
   }
   function drawHUD() {
     $('hud').classList.toggle('withered', withered > 0 && mode === 'survival');
+    $('hud').classList.toggle('poisoned', hungerT > 0 && mode === 'survival');   // food poisoning turns the hunger bar green
     hudDirty = false;
     if (player && state !== 'dead') checkAchievements(true);   // picked up or crafted something new?
     const bar = $('hotbar');
@@ -600,7 +601,7 @@
   }
   function heal(n) { player.health = Math.min(20, player.health + n); hudDirty = true; }
   function die(msg) {
-    riding = null; withered = 0;
+    riding = null; withered = 0; hungerT = 0;
     ui.close();
     for (let i = 0; i < 36; i++) {                   // everything you carry spills out
       if (inv.slots[i]) ents.addDrop(inv.slots[i], player.x, player.y + 1, player.z);
@@ -629,6 +630,7 @@
       else if (p.inWater) p.exh += 0.01 * moved;
     }
     if (p.jumped) p.exh += p.sprinting ? 0.2 : 0.05;
+    if (hungerT > 0) { hungerT -= dt; p.exh += 0.1 * dt; if (hungerT <= 0) hudDirty = true; }
     if (p.exh >= 4) {
       p.exh -= 4;
       if (p.sat > 0) p.sat = Math.max(0, p.sat - 1);
@@ -650,7 +652,7 @@
     } else regenTimer = Math.min(regenTimer, 4);
 
     // Lava burns badly and sets you alight; water puts the fire out.
-    if (p.inLava) { burning = 8; if ((lavaT += dt) >= 0.5) { lavaT = 0; hurtPlayer(4, 'lava'); } } else lavaT = 0.5;
+    if (p.inLava) { burning = 15; if ((lavaT += dt) >= 0.5) { lavaT = 0; hurtPlayer(4, 'lava'); } } else lavaT = 0.5;
     if (p.inFire) { burning = Math.max(burning, 8); if ((fireHurtT += dt) >= 0.5) { fireHurtT = 0; hurtPlayer(1, 'fire'); } } else fireHurtT = 0.5;
     if (p.inWater) burning = 0;
     if (withered > 0 && state !== 'dead') {
@@ -666,7 +668,7 @@
       p.air = Math.max(0, p.air - dt / (1 + CC.enchLevel(inv.armor[0], 'respiration')));   // Respiration makes breath last longer
       if (Math.ceil(p.air / 1.5) !== before) hudDirty = true;
       if (p.air <= 0 && (airTimer += dt) >= 1) { airTimer = 0; hurtPlayer(2, 'drown'); }
-    } else if (p.air < 15) { p.air = Math.min(15, p.air + dt * 10); hudDirty = true; }
+    } else if (p.air < 15) { p.air = Math.min(15, p.air + dt * 4); hudDirty = true; }   // a full breath back in under 4 seconds
   }
 
   function eat() {
@@ -674,6 +676,8 @@
     if (!f) return;
     player.food = Math.min(20, player.food + f[0]);
     player.sat = Math.min(player.food, player.sat + f[1]);
+    // Spoiled meat (80% of the time) and raw chicken (30%) give you food poisoning: 30 seconds of faster hunger.
+    if ((s.id === I.SPOILED_MEAT && Math.random() < 0.8) || (s.id === I.RAW_CHICKEN && Math.random() < 0.3)) { hungerT = 30; hudDirty = true; }
     if (--s.count <= 0) inv.slots[inv.sel] = null;
     CC.sound('pop');
     award('eat');
@@ -1946,16 +1950,18 @@
       if (!world.chunk(x >> 4, z >> 4)) continue;
       const id = world.get(x, y, z), c = CC.CROP[id];
       if (!c) { world.crops.delete(key); continue; }
-      if (c.kind === 'sapling') { if (Math.random() < dt / 240) growTree(x, y, z, c.tree); continue; }
+      // Growth times are the real game's averages: a sapling ~16 minutes, a stage of wheat ~3.5
+      // minutes on wet farmland (~8 dry), a block of cane ~18 minutes, a stage of wart ~11 minutes.
+      if (c.kind === 'sapling') { if (Math.random() < dt / 950) growTree(x, y, z, c.tree); continue; }
       if (c.kind === 'cane') {                                       // grows up to 3 blocks tall
-        if (world.get(x, y + 1, z) === B.AIR && world.get(x, y - 2, z) !== B.SUGAR_CANE && Math.random() < dt / 60) world.set(x, y + 1, z, B.SUGAR_CANE);
+        if (world.get(x, y + 1, z) === B.AIR && world.get(x, y - 2, z) !== B.SUGAR_CANE && Math.random() < dt / 1090) world.set(x, y + 1, z, B.SUGAR_CANE);
         continue;
       }
-      if (c.kind === 'wart') { if (!c.last && world.get(x, y - 1, z) === B.SOUL_SAND && Math.random() < dt / 90) world.set(x, y, z, c.next); continue; }
+      if (c.kind === 'wart') { if (!c.last && world.get(x, y - 1, z) === B.SOUL_SAND && Math.random() < dt / 680) world.set(x, y, z, c.next); continue; }
       if (c.last || world.get(x, y - 1, z) !== B.FARMLAND) continue;
       let wet = false;
       for (let dz = -4; dz <= 4 && !wet; dz++) for (let dx = -4; dx <= 4 && !wet; dx++) wet = CC.FLUID[world.get(x + dx, y - 1, z + dz)] === 1;
-      if (Math.random() < dt / (wet ? 50 : 120)) world.set(x, y, z, c.next);
+      if (Math.random() < dt / (wet ? 205 : 480)) world.set(x, y, z, c.next);
     }
   }
 
@@ -2536,7 +2542,7 @@
 
     // What are we looking at: a mob (within reach) or a block?
     const f = player.forward(), ex = player.x, ey = player.y + player.eye, ez = player.z;
-    const reach = mode === 'creative' ? 6 : 5;
+    const reach = mode === 'creative' ? 5 : 4.5;                 // how far you can reach blocks
     target = CC.raycast(world, ex, ey, ez, f[0], f[1], f[2], reach);
     const hit = ents.raycast(ex, ey, ez, f[0], f[1], f[2], mode === 'creative' ? 5 : 3);
     targetMob = hit && (!target || hit.t < target.t) ? hit.mob : null;
@@ -2569,7 +2575,8 @@
     if (mouseL && target) {
       const s = held();
       if (mode === 'creative') {
-        if (clickCooldown <= 0) { breakBlock(target); clickCooldown = 0.2; }
+        const sw = s && CC.toolOf(s.id);
+        if (clickCooldown <= 0 && !(sw && sw.kind === 'sword')) { breakBlock(target); clickCooldown = 0.2; }   // swords don't break blocks in Creative
       } else {
         const key = target.x + ',' + target.y + ',' + target.z;
         if (key !== breakKey) { breakKey = key; breakProgress = 0; }

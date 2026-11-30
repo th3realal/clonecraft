@@ -67,7 +67,8 @@
       const len = Math.hypot(mx, mz);
       if (len > 0) { mx /= len; mz /= len; }
       this.sprinting = inp.sprint && mz > 0 && !inp.sneak && inp.canSprint !== false;
-      let speed = this.flying ? (inp.sprint ? 24 : 11) : inp.sneak ? 1.5 : this.sprinting ? 5.8 : 4.3;
+      // Blocks per second, as in the real thing: walk 4.3, sprint 5.6, sneak 1.3, fly 10.9 (21.8 sprinting).
+      let speed = this.flying ? (inp.sprint ? 21.8 : 10.9) : inp.sneak ? 1.3 : this.sprinting ? 5.6 : 4.3;
       if (swimming) speed *= this.inLava ? 0.3 : 0.55;
       if (under === B.SOUL_SAND && this.onGround && !this.flying) speed *= 0.45;   // soul sand drags at your feet
       if (this.onLadder) speed = Math.min(speed, 2.2);
@@ -125,7 +126,7 @@
         if (inp.jump || (this.wallHit && (mx || mz))) this.vy = 2.4;
         else if (inp.sneak && this.vy < 0) this.vy = 0;
       } else {
-        this.vy = Math.max(-60, this.vy - 30 * dt);
+        this.vy = Math.max(-78, this.vy - 30 * dt);                  // terminal speed: about 78 blocks a second
         if (inp.jump && this.onGround) { this.vy = 8.7; this.jumped = true; }
       }
 
@@ -152,7 +153,7 @@
       if (this.flying || this.inWater || this.inLava || this.onLadder) this.fallPeak = this.y;
       else if (this.onGround) {
         const fell = this.fallPeak - this.y;
-        if (fell > 3.5) damage = Math.floor(fell - 3);
+        if (fell > 3.02) damage = Math.ceil(fell - 3.02);            // half a heart per block past the first three
         this.fallPeak = this.y;
       } else if (this.y > this.fallPeak) this.fallPeak = this.y;
 

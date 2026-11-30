@@ -306,3 +306,4 @@ h2.death { font-size: 2.6rem; margin-bottom: 0.2rem; text-shadow: 0.2rem 0.2rem 
 #credits-roll p { margin: 0 0 1.6rem; font-size: 1.05rem; line-height: 1.7; color: #eae4f2; text-shadow: 0.1rem 0.1rem 0 #000; }
 #credits-roll .credits-gap { margin-top: 3rem; }
 @keyframes credits-roll { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+#hud.poisoned #food i { filter: hue-rotate(75deg) saturate(1.4) brightness(0.85); }
