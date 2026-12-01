@@ -286,7 +286,7 @@
       if (!on(col + 1, row)) g.fillRect(x + S - 3, y, 3, S);
     });
   }
-  const SPLASHES = ['Now with mobs!', 'Punch a tree!', 'Watch out for Shamblers!', '100% hand-painted pixels!', 'Built by the AI Club!',
+  const SPLASHES = ['Now with mobs!', 'Punch a tree!', 'Watch out for Zombies!', '100% hand-painted pixels!', 'Built by the AI Club!',
     'Hunger is real!', 'Crafting in 3x3!', 'Open source!', 'Mind the spiders!', 'Smelt responsibly!', 'Voxel-tastic!', 'Also try survival!'];
 
   // A quiet world that turns slowly behind the title screen.
@@ -319,7 +319,7 @@
     { id: 'furnace', name: 'Hot Stuff', text: 'Build a furnace', icon: B.FURNACE, get: [B.FURNACE] },
     { id: 'iron', name: 'Ironclad', text: 'Smelt an iron ingot', icon: I.IRON, get: [I.IRON] },
     { id: 'ironpick', name: 'Heavy Metal', text: 'Craft an iron pickaxe', icon: 288, get: [288] },
-    { id: 'crystal', name: 'Crystal Clear', text: 'Mine a crystal', icon: I.CRYSTAL, get: [I.CRYSTAL] },
+    { id: 'crystal', name: 'Hard as Rock', text: 'Mine a diamond', icon: I.CRYSTAL, get: [I.CRYSTAL] },
     { id: 'sword', name: 'Armed and Ready', text: 'Craft a sword', icon: 283, get: SWORDS },
     { id: 'chest', name: 'Storage Solution', text: 'Craft a chest', icon: B.CHEST, get: [B.CHEST] },
     { id: 'hunter', name: 'Hunter-Gatherer', text: 'Collect raw meat from all 4 animals', icon: I.RAW_BEEF, goal: s => s.meats.length / 4 },
@@ -336,7 +336,7 @@
     { id: 'fly', name: 'Take Flight', text: 'Fly in Creative mode', icon: I.FEATHER, check: p => p.flying },
     { id: 'bread', name: 'Bake Bread', text: 'Turn wheat into bread', icon: I.BREAD, get: [I.BREAD] },
     { id: 'village', name: 'Neighbours', text: 'Find a village', icon: B.HAY },
-    { id: 'trade', name: 'Fair Deal', text: 'Trade with a settler', icon: I.AMBER },
+    { id: 'trade', name: 'Fair Deal', text: 'Trade with a villager', icon: I.AMBER },
     { id: 'tame', name: 'Best Friend', text: 'Tame a wolf with a bone', icon: I.BONE },
     { id: 'breed', name: 'Family Farm', text: 'Breed two animals', icon: I.WHEAT },
     { id: 'armor', name: 'Suit Up', text: 'Wear a full set of armour', icon: 345, check: () => inv.armor.every(s => s) },
@@ -353,12 +353,12 @@
     { id: 'return', name: 'Return to Sender', text: 'Bring down a Weeper with its own fireball', icon: I.WEEPER_TEAR },
     { id: 'blight', name: 'Blight Banished', text: 'Defeat The Blight', icon: I.BLIGHT_STAR, get: [I.BLIGHT_STAR] },
     { id: 'enchant', name: 'Enchanter', text: 'Enchant something at an enchanting table', icon: B.ENCHANT_TABLE },
-    { id: 'skull', name: 'Spooky Souvenir', text: 'Collect an Ashbone Skull', icon: I.ASHBONE_SKULL, get: [I.ASHBONE_SKULL] },
+    { id: 'skull', name: 'Spooky Souvenir', text: 'Collect a Charred Skeleton Skull', icon: I.ASHBONE_SKULL, get: [I.ASHBONE_SKULL] },
     { id: 'sniper', name: 'Sharpshooter', text: 'Defeat a monster with an arrow', icon: I.BOW },
     { id: 'eye', name: 'Follow the Eye', text: 'Find a stronghold', icon: I.SEEKER_EYE },
     { id: 'end', name: 'Beyond the Edge', text: 'Enter the End', icon: B.VOID_STONE },
-    { id: 'wyrm', name: 'Silence the Wyrm', text: 'Defeat the Void Wyrm', icon: B.VOID_PORTAL },
-    { id: 'egg', name: 'Heirloom', text: 'Hold the Wyrm Egg', icon: B.WYRM_EGG, get: [B.WYRM_EGG] },
+    { id: 'wyrm', name: 'Silence the Dragon', text: 'Defeat the Void Dragon', icon: B.VOID_PORTAL },
+    { id: 'egg', name: 'Heirloom', text: 'Hold the Dragon Egg', icon: B.WYRM_EGG, get: [B.WYRM_EGG] },
     { id: 'city', name: 'Violet Skyline', text: 'Find an end city', icon: B.VIOLITE },
     { id: 'elytra', name: 'Borrowed Wings', text: 'Find an Elytra', icon: I.ELYTRA, get: [I.ELYTRA] },
     { id: 'glide', name: 'Wind Rider', text: 'Glide with an Elytra', icon: I.FIREWORK },
@@ -2260,7 +2260,7 @@
     ents.particles('spark', m.x, m.y + 2, m.z, 60, 6);
     CC.sound('boom');
     award('wyrm');
-    toast('The Void Wyrm has fallen. The way home is open.');
+    toast('The Void Dragon has fallen. The way home is open.');
     save();
   }
   // Four crystals on the rim of the exit portal call the Wyrm back.

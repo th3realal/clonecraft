@@ -23,7 +23,7 @@ That's it. There is nothing to install or build.
 | Double-tap Space | Toggle flying (Creative) |
 | Left click | Break block / attack |
 | Right click | Place block; open a table, furnace, chest or door; sleep in a bed; till, plant, use a bucket; put on armour; throw a Void Pearl or Seeker Eye; fire a rocket (a boost while gliding) |
-| Right click a mob | Trade with a settler, tame or sit a wolf, feed or breed animals, shear sheep |
+| Right click a mob | Trade with a villager, tame or sit a wolf, feed or breed animals, shear sheep |
 | Hold right click | Eat, draw a bow (release to shoot), or raise a shield |
 | Middle click | Pick the block you are looking at |
 | 1-9 / mouse wheel | Choose hotbar slot |
@@ -40,7 +40,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
 ## Features
 
 - **World:** endless and generated from a seed, with caves, ores, mountains, oceans and these biomes:
-  - plains, forests, deserts, tundra
+  - plains, forests, deserts, snowy plains
   - jungles: dense, tall teak trees hung with vines, and thick bushes
   - swamps: flat marshland with shallow pools, lily pads, blue orchids and vine-covered oaks
   - savannas: tall grass and flat-topped sunwood trees
@@ -57,11 +57,11 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
 - **Survival:**
   - health, hunger with hidden saturation, regeneration when well fed, starving, drowning, fall damage, and dropping everything when you die
   - the numbers follow the real game: walking, sprinting, sneaking and flying speeds, jump height, fall damage (half a heart per block past three), hunger costs, breath, burning, reach (4.5 blocks; 5 in Creative)
-  - spoiled meat and raw chicken can give you food poisoning (your hunger bar turns green and drains faster for 30 seconds)
+  - rotten flesh and raw chicken can give you food poisoning (your hunger bar turns green and drains faster for 30 seconds)
   - monsters only spawn in complete darkness, so a few torches keep an area safe; crops, saplings, sugar cane and nether wart grow at the real game's pace
   - difficulty settings: Peaceful, Easy, Normal, Hard
 - **Tools:**
-  - pickaxes, axes, shovels and swords in wood, stone, iron, gold and crystal
+  - pickaxes, axes, shovels and swords in wood, stone, iron, gold and diamond
   - each tool mines its own kind of block faster
   - better pickaxes are needed for tougher ores, and tools wear out with use
 - **Crafting:**
@@ -74,23 +74,23 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - shear sheep for wool, which grows back
   - wolves roam forests and snow in packs: tame one with bones and it follows you, sits on command and fights for you
 - **Monsters:** they come out in the dark
-  - Shamblers chase you (and settlers) and burn in sunlight
-  - Bone Archers keep their distance and shoot arrows
+  - Zombies chase you (and villagers) and burn in sunlight
+  - Skeletons keep their distance and shoot arrows
   - Puffcaps sneak up, hiss, and explode, blowing holes in the ground
   - Spiders climb walls and pounce
 - **Villages:**
   - found in plains, deserts and snowy flats: a well, dirt paths, houses, cobblestone smithies, wheat and carrot farms, and lamp posts
-  - settlers have professions (farmer, butcher, smith, mason, fletcher), go home at night and flee from monsters
-  - trade with settlers using **amber**; each trade gives them experience, and levelling up unlocks better offers, which restock every morning
-  - a Sentinel guards each village from monsters, and turns on you if you attack a settler
+  - villagers have professions (farmer, butcher, smith, mason, fletcher), go home at night and flee from monsters
+  - trade with villagers using **emeralds**; each trade gives them experience, and levelling up unlocks better offers, which restock every morning
+  - a Sentinel guards each village from monsters, and turns on you if you attack a villager
 - **Bows and farming:** draw a bow for stronger shots, pick your arrows back up; till soil with a hoe, plant seeds and carrots, and bake bread
 - **Combat:** swings recharge (the bar under the crosshair), so timing matters
   - a recharged hit does full damage; spamming does very little
   - falling hits are critical (x1.5), a recharged sword hit on the ground sweeps nearby mobs, sprinting hits knock back further
   - swords are fast, axes hit hardest but swing slowly
-- **Armour and shields:** leather, iron, golden and crystal armour reduce damage from mobs, arrows, explosions and lava; a raised shield blocks everything from the front; both wear out
+- **Armour and shields:** leather, iron, golden and diamond armour reduce damage from mobs, arrows, explosions and lava; a raised shield blocks everything from the front; both wear out
 - **Experience:** mobs, ores, smelting, breeding and trading drop experience orbs that fill a level bar; spend levels on enchanting
-- **Enchanting:** craft an enchanting table (book, 2 crystals, 4 obsidian), put a tool, weapon, bow, fishing rod or piece of armour on it and pick one of three offers (each needs a level and costs 1-3 levels); up to 15 bookshelves around the table make stronger offers
+- **Enchanting:** craft an enchanting table (book, 2 diamonds, 4 obsidian), put a tool, weapon, bow, fishing rod or piece of armour on it and pick one of three offers (each needs a level and costs 1-3 levels); up to 15 bookshelves around the table make stronger offers
   - swords: Sharpness, Knockback, Fire Aspect, Looting (axes can get Sharpness too)
   - pickaxes, axes, shovels, hoes and shears: Efficiency, Fortune, Silk Touch
   - armour: Protection, Fire Protection, Feather Falling (boots), Respiration (helmets)
@@ -103,12 +103,12 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - mining is 5x slower underwater or off the ground
   - saplings grow into trees (bone meal speeds them up), leaves wither when the trunk is cut, and TNT is lit with flint and steel
   - stairs and slabs in seven materials (walk up them without jumping; two slabs make a full block), fences and fence gates (too tall to jump), cobblestone walls, glass panes and iron bars that join up with their neighbours
-  - bookshelves, terracotta in seven colours, cloth in all 16 colours, vines you can climb, cobwebs that hold you
-- **Dyes:** 16 colours from flowers (now including blue orchids, white daisies and pink tulips), bone meal, coal, cocoa and cactus, or by mixing two dyes; dye any cloth or terracotta
+  - bookshelves, terracotta in seven colours, wool in all 16 colours, vines you can climb, cobwebs that hold you
+- **Dyes:** 16 colours from flowers (now including blue orchids, white daisies and pink tulips), bone meal, coal, cocoa and cactus, or by mixing two dyes; dye any wool or terracotta
 - **Fishing:** cast a rod into water, wait for the float to dip, then reel in for fish (cook them), the odd bit of junk, or treasure
 - **Boats:** place one on water, right-click to get in, steer with W/A/S/D, sneak to get out
 - **Maps, compass and clock:** a map fills in as you explore the area it covers; hold a compass to find your way home, or a clock to see the time of day underground
-- **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, cloth and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack or bedrock never goes out)
+- **Fire:** flint and steel sets blocks alight; fire spreads to wood, leaves, wool and other burnable blocks, burns them away, lights TNT and hurts anyone standing in it (fire on netherrack or bedrock never goes out)
 - **The Nether:**
   - build an obsidian frame (4 wide, 5 tall, corners optional; up to 23x23) and light the inside with flint and steel to make a portal
   - stand in it for 4 seconds to travel; every block in the Nether is 8 blocks in the overworld, and the game reuses or builds a matching portal on the other side
@@ -116,30 +116,30 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - Nether fortresses: long bridges with fenced railings, covered corridors with fenced windows and chests, Cinder spawner balconies, and a central hall with nether wart gardens and a spiral stair up to a roof terrace
   - nether wart grows only on soul sand (no water needed); plant what you find in fortress gardens
   - Cinders fly, hover and throw bursts of three fireballs; killing one drops a Cinder Rod, which crafts into 2 Cinder Essence (and burns in a furnace for 120 seconds)
-  - Ashen Shamblers wander in groups and leave you alone until you hit one, then the whole group attacks; they drop gold nuggets
-  - Ashbones: tall, soot-black skeletons that guard fortresses with stone swords; their hits wither you (your hearts turn black and drain for 10 seconds), and they sometimes drop their skull
+  - Ashen Zombies wander in groups and leave you alone until you hit one, then the whole group attacks; they drop gold nuggets
+  - Charred Skeletons: tall, soot-black skeletons that guard fortresses with stone swords; their hits wither you (your hearts turn black and drain for 10 seconds), and they sometimes drop their skull
   - Weepers: huge pale floaters over the lava seas that wail and spit exploding fireballs from far away; hit a fireball back to bring one down in one shot
-  - Magma Blobs: bouncing lumps of hot rock in three sizes; big ones split into smaller ones when they die
+  - Magma Slimes: bouncing lumps of hot rock in three sizes; big ones split into smaller ones when they die
   - water boils away, beds explode, lava runs faster and further, maps show only static, and compasses and clocks spin
   - drifting ash, distant wails and popping lava
-  - fire charges (blast powder + Cinder Essence + coal) light fires and portals like flint and steel, one use each
-- **The Blight** (boss): place three Ashbone Skulls on a T of four soul sand to summon it
+  - fire charges (gunpowder + Cinder Essence + coal) light fires and portals like flint and steel, one use each
+- **The Blight** (boss): place three Charred Skeleton Skulls on a T of four soul sand to summon it
   - it wakes over 10 seconds (it can't be hurt yet), then bursts out with a huge explosion: stand well back
   - it circles above you firing withering skulls from all three heads, and smashes out of anything that traps it
   - at half health its bones harden and arrows glance off; finish it up close
   - a health bar shows at the top of the screen; it drops a Blight Star
 - **The End:**
-  - **Getting there:** craft Seeker Eyes (Void Pearl + Cinder Essence) and throw them: each flies about 12 blocks toward the nearest stronghold and drops (one in five shatters). Follow them, dig down, find the portal room, and set an eye in each of the twelve Void Frames around the lava pool to open the portal
-  - **Arrival:** you land on an obsidian platform beside the main island, a floating mass of void stone over an endless void (fall in and you're gone), under a dark violet sky scattered with stars
-  - **The main island:** ten obsidian pillars of different heights, each crowned with a Void Crystal (the two shortest caged in iron bars), around the bedrock fountain in the middle
-  - **The Void Wyrm** (boss): circles the pillars, swoops to spit balls of acid that leave burning clouds on the ground, charges straight at you, and lands on the fountain to breathe acid. Its wings knock you flying and it smashes through anything you build (except void stone, obsidian, bedrock and iron bars)
+  - **Getting there:** craft Seeker Eyes (Void Pearl + Cinder Essence) and throw them: each flies about 12 blocks toward the nearest stronghold and drops (one in five shatters). Follow them, dig down, find the portal room, and set an eye in each of the twelve End Portal Frames around the lava pool to open the portal
+  - **Arrival:** you land on an obsidian platform beside the main island, a floating mass of end stone over an endless void (fall in and you're gone), under a dark violet sky scattered with stars
+  - **The main island:** ten obsidian pillars of different heights, each crowned with an End Crystal (the two shortest caged in iron bars), around the bedrock fountain in the middle
+  - **The Void Dragon** (boss): circles the pillars, swoops to spit balls of acid that leave burning clouds on the ground, charges straight at you, and lands on the fountain to breathe acid. Its wings knock you flying and it smashes through anything you build (except end stone, obsidian, bedrock and iron bars)
     - the crystals heal it with a beam: shoot them first (they explode when hit)
-    - when it dies it rises in a burst of light, drops a shower of experience, and the fountain becomes the portal home; the first time, the Wyrm Egg appears on top of it (it hops away if you hit it, so knock it onto a torch to collect it); a gateway to the outer islands opens nearby
-    - place four Void Crystals (glass, a Seeker Eye and a Weeper Tear) on the edge of the exit portal to call it back; the pillars are rebuilt and get fresh crystals
+    - when it dies it rises in a burst of light, drops a shower of experience, and the fountain becomes the portal home; the first time, the Dragon Egg appears on top of it (it hops away if you hit it, so knock it onto a torch to collect it); a gateway to the outer islands opens nearby
+    - place four End Crystals (glass, a Seeker Eye and a Weeper Tear) on the edge of the exit portal to call it back; the pillars are rebuilt and get fresh crystals
     - the first time you go home after beating it, a closing poem and the credits roll (any key skips them)
   - **Gateways:** throw a Void Pearl into one (or fly in) to travel 1,000-odd blocks out to the outer islands; a gateway back is built where you land
-  - **The outer islands:** spire plants that grow in branching stalks of purple fruit (eat a fruit and it teleports you a short way; cook it into popped fruit to craft violite blocks, pillars, stairs, slabs and glow rods)
-  - **End cities** (common: about one per 176x176 blocks of island): violite towers with spiral stairs, a crowned room on top, a bridge to a side room hanging over the void, glow rods, and loot chests with enchanted gear; more than half have a **ship** moored beside them with the **Elytra** on a stand in its cabin
+  - **The outer islands:** spire plants that grow in branching stalks of purple fruit (eat a fruit and it teleports you a short way; cook it into popped fruit to craft purple blocks, pillars, stairs, slabs and end rods)
+  - **End cities** (common: about one per 176x176 blocks of island): purple-block towers with spiral stairs, a crowned room on top, a bridge to a side room hanging over the void, end rods, and loot chests with enchanted gear; more than half have a **ship** moored beside them with the **Elytra** on a stand in its cabin
   - **Shellkin** guard the cities: they sit still inside their shells (which shrug off most damage), open up and fire slow homing bullets; a hit makes you float upward for 10 seconds (and fall when it wears off). Knock bullets out of the air with a swing. They drop shells for Shell Boxes, which keep their contents when broken (one per slot)
   - **Voidwalkers:** tall, dark wanderers of the End (and, rarely, the overworld at night). Leave them alone and they leave you alone, but look one in the eye and it screams and comes for you. They teleport around, dodge arrows, take damage from water, carry blocks off in the overworld (and drop them when they die), and drop Void Pearls
   - **Stonemites:** tiny pests from the stronghold spawner and its infested bricks (and, now and then, from a thrown pearl)
@@ -147,10 +147,10 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
 - **Elytra:** wear it in the chest slot, jump off something high, and press Space in mid-air to open your wings
   - look down to dive and gain speed; look up to trade speed for height; the speed you can carry is real momentum, so pull up before the ground
   - stretched out flat you're only 0.6 blocks tall, so you can fly through one-block gaps; land somewhere low and you crawl until there's room to stand
-  - fireworks (paper + blast powder, three at a time) give a burst of thrust in the direction you're looking
+  - fireworks (paper + gunpowder, three at a time) give a burst of thrust in the direction you're looking
   - flying into a wall too fast hurts; it wears out with use (one point a second in the air), and Unbreaking helps
 - **Blocks and items:** 128 blocks and 146 items (including spawn eggs for every mob in Creative) with 32x32 textures, and 153 recipes
-- **Achievements:** 52, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding a stronghold, beating the Void Wyrm, claiming its egg, finding an end city and an Elytra, and gliding
+- **Achievements:** 52, following the path from punching trees to iron tools, surviving the night, reaching a Nether fortress, beating a Weeper at its own game, finding a stronghold, beating the Void Dragon, claiming its egg, finding an end city and an Elytra, and gliding
 - **Look:** smooth lighting with sunlight, torchlight and ambient occlusion; a day/night cycle; animated, reflective water
 - **Shaders** (Options > Video, on by default; Off gives the classic look):
   - real-time shadows from the sun and moon, including leaves, mobs and players
@@ -187,7 +187,8 @@ Everything is plain JavaScript loaded by `index.html`, in this order:
 | `js/renderer.js` | WebGL2 drawing: sky, terrain, mobs, clouds, water, held item (classic and shader versions) |
 | `js/player.js` | Player movement, ray-casting (aiming), sound effects |
 | `js/entities.js` | Mobs (models, AI, spawning, breeding, taming), arrows, particles and dropped items |
-| `js/endmobs.js` | The End's creatures (Voidwalkers, Stonemites, Shellkin, crystals, the Void Wyrm) and thrown pearls, eyes, bullets, acid and rockets |
+| `js/endmobs.js` | The End's creatures (Voidwalkers, Stonemites, Shellkin, crystals, the Void Dragon) and thrown pearls, eyes, bullets, acid and rockets |
+| `js/names.js` | The names players see (ordinary words like Zombie, Diamond and Wool, matching the game it is modelled on) |
 | `js/inventory.js` | Inventory, crafting table, furnace, chest and creative screens |
 | `js/game.js` | Menus, options, input, survival rules, mining and combat, saving, main loop |
 | `css/style.css` | Menus, HUD and inventory styling |
