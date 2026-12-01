@@ -170,8 +170,8 @@
   const SCALE = skin('wyrm_scale'), WING = skin('wyrm_wing');
   const flap = side => m => [0, 0, side * (Math.sin((m.clock || 0) * (m.perched ? 0.8 : 3.2)) * (m.perched ? 0.15 : 0.7) + (m.perched ? 0.5 : 0.05))];
   CC.MOBS.wyrm = {
-    name: 'Void Wyrm', hp: 200, w: 8, h: 4, speed: 14, hostile: true, boss: true, flies: true, fireproof: true, heavy: true, always: true, range: 150, drops: [],
-    dmgMul: 0.65,
+    name: 'Void Wyrm', hp: 140, w: 8, h: 4, speed: 14, hostile: true, boss: true, flies: true, fireproof: true, heavy: true, always: true, range: 150, drops: [],
+    dmgMul: 0.9,
     parts: [
       P('body', [32, 24, 64], [0, 24, 0], [-16, -12, -32], SCALE),
       ...[0, 1, 2, 3].map(k => P('spike' + k, [4, 7, 6], [0, 36, -20 + k * 14], [-2, 0, -3], SCALE)),
@@ -204,7 +204,7 @@
       let goal = null, speed = d.speed;
       this.breath = Math.max(0, (this.breath || 0) - dt); this.perched = false;
       const pick = () => {
-        const r = Math.random(), perch = 0.12 + (10 - crystals.length) * 0.05;
+        const r = Math.random(), perch = 0.25 + (10 - crystals.length) * 0.05;   // it lands often: your best chance to hit it
         if (target && r < perch) { this.phase = 'land'; this.phaseT = 20; }
         else if (target && r < perch + 0.35) { this.phase = 'strafe'; this.phaseT = 12; this.fired = false; }
         else if (target && r < perch + 0.5) { this.phase = 'charge'; this.phaseT = 6; }
@@ -267,7 +267,7 @@
       if ((this.smashT = (this.smashT || 0) - dt) <= 0) { this.smashT = 0.25; ctx.wyrmSmash(this); }
       // The crystals heal it.
       if ((this.healT = (this.healT || 0) - dt) <= 0) {
-        this.healT = 0.5;
+        this.healT = 1.5;                                          // the crystals heal it a point every 1.5 seconds
         let best = null, bd = 32;
         for (const c of crystals) { const dd = Math.hypot(c.x - this.x, c.y - this.y, c.z - this.z); if (dd < bd) { bd = dd; best = c; } }
         if (best) { this.hp = Math.min(d.hp, this.hp + 1); best.beamTo = this; best.beamT = 0.7; this.healer = best; } else this.healer = null;
@@ -275,7 +275,7 @@
       // Its wings and head knock you flying.
       if (target && !this.perched && (this.bumpT = (this.bumpT || 0) - dt) <= 0) {
         const dx = target.x - this.x, dz = target.z - this.z, dy = target.y - this.y;
-        if (Math.abs(dx) < 5 && Math.abs(dz) < 5 && dy > -2 && dy < 4) { this.bumpT = 1; ctx.wyrmHit(this, target, 10); }
+        if (Math.abs(dx) < 5 && Math.abs(dz) < 5 && dy > -2 && dy < 4) { this.bumpT = 1; ctx.wyrmHit(this, target, 6); }
       }
       if (Math.random() < dt * 0.08) ctx.sound('roar', this);
       return true;
@@ -340,7 +340,7 @@
       if (CC.SOLID[id] || onYou || this.age > 8 || this.y < 0) {
         let gy = Math.floor(this.y);
         while (gy > 1 && !CC.SOLID[w.get(Math.floor(this.x), gy - 1, Math.floor(this.z))] && Math.floor(this.y) - gy < 10) gy--;
-        if (onYou) ctx.hurtPlayer(ctx.scaleDamage(4), 'Void Wyrm');
+        if (onYou) ctx.hurtPlayer(ctx.scaleDamage(3), 'Void Wyrm');
         ctx.acidCloud(this.x, gy, this.z, 3, 8);
         ctx.particles('acid', this.x, this.y, this.z, 16, 1.5);
         ctx.sound('fizz', this);
@@ -395,7 +395,7 @@
       this.life -= dt;
       if (Math.random() < dt * 30) { const a = Math.random() * TAU, d = Math.random() * this.r; ctx.particles('acid', this.x + Math.cos(a) * d, this.y + 0.2, this.z + Math.sin(a) * d, 1, 0.3); }
       const p = ctx.player;
-      if ((this.tick -= dt) <= 0 && Math.hypot(p.x - this.x, p.z - this.z) < this.r && p.y > this.y - 1 && p.y < this.y + 2.5) { this.tick = 0.5; ctx.hurtPlayer(ctx.scaleDamage(3), 'Void Wyrm'); }
+      if ((this.tick -= dt) <= 0 && Math.hypot(p.x - this.x, p.z - this.z) < this.r && p.y > this.y - 1 && p.y < this.y + 2.5) { this.tick = 0.75; ctx.hurtPlayer(ctx.scaleDamage(2), 'Void Wyrm'); }
       return this.life > 0;
     }
     draws() {}

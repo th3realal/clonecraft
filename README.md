@@ -51,7 +51,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - dungeons: mossy cobblestone rooms deep underground with a monster spawner and one or two chests
   - desert temples: sandstone pyramids with a hidden room under the floor holding four chests (careful: there's TNT under it)
   - mineshafts: long tunnels propped with wooden beams, with cobwebs and the occasional chest
-  - strongholds: buried stone-brick mazes in rings around the middle of the world, as in the real game (three 1,280-2,816 blocks out, six at 4,352-5,888, ten at 7,424-8,960) with corridors, a crossing, a library full of bookshelves and cobwebs, storerooms, and the portal room; some of the bricks hide Stonemites
+  - strongholds: buried stone-brick mazes in rings around the middle of the world (four just 350-600 blocks out, then rings of 8, 12 and 16 further away), so a Seeker Eye leads you to one quickly; each has corridors, a crossing, a library full of bookshelves and cobwebs, storerooms, and the portal room; some of the bricks hide Stonemites
   - each chest's loot is rolled the first time you open it
 - **Modes:** **Creative** (every block and item, flight, instant breaking) and **Survival**
 - **Survival:**
@@ -132,7 +132,7 @@ Every key can be changed in **Options > Controls**. Sprint isn't on Ctrl because
   - **Getting there:** craft Seeker Eyes (Void Pearl + Cinder Essence) and throw them: each flies about 12 blocks toward the nearest stronghold and drops (one in five shatters). Follow them, dig down, find the portal room, and set an eye in each of the twelve End Portal Frames around the lava pool to open the portal
   - **Arrival:** you land on an obsidian platform beside the main island, a floating mass of end stone over an endless void (fall in and you're gone), under a dark violet sky scattered with stars
   - **The main island:** ten obsidian pillars of different heights, each crowned with an End Crystal (the two shortest caged in iron bars), around the bedrock fountain in the middle
-  - **The Void Dragon** (boss): circles the pillars, swoops to spit balls of acid that leave burning clouds on the ground, charges straight at you, and lands on the fountain to breathe acid. Its wings knock you flying and it smashes through anything you build (except end stone, obsidian, bedrock and iron bars)
+  - **The Void Dragon** (boss, tuned to be beatable: 140 health, gentler hits, slow crystal healing, and it lands often): circles the pillars, swoops to spit balls of acid that leave burning clouds on the ground, charges straight at you, and lands on the fountain to breathe acid. Its wings knock you flying and it smashes through anything you build (except end stone, obsidian, bedrock and iron bars)
     - the crystals heal it with a beam: shoot them first (they explode when hit)
     - when it dies it rises in a burst of light, drops a shower of experience, and the fountain becomes the portal home; the first time, the Dragon Egg appears on top of it (it hops away if you hit it, so knock it onto a torch to collect it); a gateway to the outer islands opens nearby
     - place four End Crystals (glass, a Seeker Eye and a Weeper Tear) on the edge of the exit portal to call it back; the pillars are rebuilt and get fresh crystals

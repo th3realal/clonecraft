@@ -1,6 +1,6 @@
 'use strict';
-// Strongholds: buried stone-brick mazes, in rings around the middle of the world: three
-// 1280-2816 blocks out, six at 4352-5888, ten at 7424-8960. Each has a portal room (a ring of twelve Void
+// Strongholds: buried stone-brick mazes, in rings around the middle of the world: four
+// 350-600 blocks out, eight at 1000-1500, twelve at 2000-3000, sixteen at 4000-5500. Each has a portal room (a ring of twelve Void
 // Frames over a lava pool, a Stonemite spawner on the steps), corridors, a crossing, a
 // library and storerooms. Walls are stone bricks, some mossy, cracked or infested.
 // Seeker Eyes fly toward the nearest one's portal room.
@@ -18,9 +18,10 @@
         out.push(layout(Math.round(Math.cos(a) * d), 18 + ((r() * 10) | 0), Math.round(Math.sin(a) * d), (r() * 1e9) | 0));
       }
     };
-    ring(3, 1280, 2816);       // the same rings as the real game: 3 close in, then 6, then 10
-    ring(6, 4352, 5888);
-    ring(10, 7424, 8960);
+    ring(4, 350, 600);         // plenty of them, and the first few close to home
+    ring(8, 1000, 1500);
+    ring(12, 2000, 3000);
+    ring(16, 4000, 5500);
     cache.set(gen.seed, out);
     return out;
   }
