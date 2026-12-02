@@ -286,7 +286,7 @@
       if (!on(col + 1, row)) g.fillRect(x + S - 3, y, 3, S);
     });
   }
-  const SPLASHES = ['Now with mobs!', 'Punch a tree!', 'Watch out for Zombies!', '100% hand-painted pixels!', 'Built by the AI Club!',
+  const SPLASHES = ['Now with mobs!', 'Punch a tree!', 'Watch out for Zombies!', '100% hand-painted pixels!', 'Built for AI Club!',
     'Hunger is real!', 'Crafting in 3x3!', 'Open source!', 'Mind the spiders!', 'Smelt responsibly!', 'Voxel-tastic!', 'Also try survival!'];
 
   // A quiet world that turns slowly behind the title screen.
